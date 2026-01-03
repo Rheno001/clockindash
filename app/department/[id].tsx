@@ -1,0 +1,325 @@
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { initAuthFromStore, getToken } from '@/services/auth';
+
+interface User {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    phone: string;
+    branch_id?: string;
+    department?: string;
+    created_at: string;
+}
+
+export default function DepartmentDetailScreen() {
+    const router = useRouter();
+    const params = useLocalSearchParams();
+    const departmentName = params.name as string;
+    const departmentId = params.id as string;
+
+    const [users, setUsers] = useState<User[]>([]);
+    const [loading, setLoading] = useState(false);
+
+    useEffect(() => {
+        const initialize = async () => {
+            await initAuthFromStore();
+            const token = await getToken();
+
+            if (!token) {
+                Alert.alert(
+                    "Authentication Required",
+                    "Please login to view department details.",
+                    [{ text: "OK", onPress: () => router.push("/(tabs)/Login") }]
+                );
+                return;
+            }
+
+            fetchDepartmentUsers();
+        };
+        initialize();
+    }, []);
+
+    const fetchDepartmentUsers = async () => {
+        try {
+            setLoading(true);
+
+            console.log(`Fetching details for department ID: ${departmentId}`);
+            const { getDepartmentDetails } = await import('@/services/api');
+
+            const response = await getDepartmentDetails(departmentId) as any;
+            console.log("Department details response:", JSON.stringify(response.data, null, 2));
+
+            // Parse the response structure: data.employees.data contains the array
+            const departmentData = response.data?.data || response.data;
+            const employeesData = departmentData?.employees;
+
+            // Extract the employees array from the nested structure
+            let employeesList: User[] = [];
+
+            if (employeesData) {
+                // Check if employees.data exists (paginated response)
+                if (Array.isArray(employeesData.data)) {
+                    employeesList = employeesData.data;
+                }
+                // Fallback: check if employees itself is an array
+                else if (Array.isArray(employeesData)) {
+                    employeesList = employeesData;
+                }
+            }
+
+            console.log(`Found ${employeesList.length} employees in department`);
+            setUsers(employeesList);
+
+        } catch (error: any) {
+            console.error("Failed to fetch department users:", error);
+            const errorMsg = error?.response?.data?.message || "Failed to load department details.";
+            Alert.alert("Error", errorMsg);
+            setUsers([]);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const formatDate = (dateString: string) => {
+        return new Date(dateString).toLocaleDateString('en-US', {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric'
+        });
+    };
+
+    return (
+        <View style={styles.container}>
+            {/* Header */}
+            <View style={styles.header}>
+                <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
+                    <Ionicons name="arrow-back" size={24} color="#333" />
+                </TouchableOpacity>
+                <View style={styles.headerTextContainer}>
+                    <Text style={styles.headerTitle}>{departmentName}</Text>
+                    <Text style={styles.headerSubtitle}>Department Details</Text>
+                </View>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.scrollContent}>
+                {/* Stats Card */}
+                <View style={styles.statsCard}>
+                    <View style={styles.statItem}>
+                        <Ionicons name="people" size={32} color="#008751" />
+                        <Text style={styles.statValue}>{users.length}</Text>
+                        <Text style={styles.statLabel}>Total Members</Text>
+                    </View>
+                </View>
+
+                {/* Users List */}
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Department Members</Text>
+
+                    {loading ? (
+                        <View style={styles.loadingContainer}>
+                            <ActivityIndicator size="large" color="#008751" />
+                            <Text style={styles.loadingText}>Loading members...</Text>
+                        </View>
+                    ) : users.length > 0 ? (
+                        users.map((user, index) => (
+                            <TouchableOpacity
+                                key={user.id || index}
+                                style={styles.userCard}
+                                onPress={() => router.push(`/employee/${user.id}`)}
+                            >
+                                <View style={styles.userAvatar}>
+                                    <Ionicons name="person" size={24} color="#008751" />
+                                </View>
+                                <View style={styles.userInfo}>
+                                    <Text style={styles.userName}>{user.name}</Text>
+                                    <Text style={styles.userEmail}>{user.email}</Text>
+                                    <View style={styles.userMeta}>
+                                        <View style={styles.roleBadge}>
+                                            <Text style={styles.roleText}>{user.role}</Text>
+                                        </View>
+                                        <Text style={styles.userDate}>
+                                            Joined: {formatDate(user.created_at)}
+                                        </Text>
+                                    </View>
+                                </View>
+                                <Ionicons name="chevron-forward" size={20} color="#ccc" />
+                            </TouchableOpacity>
+                        ))
+                    ) : (
+                        <View style={styles.emptyState}>
+                            <Ionicons name="people-outline" size={64} color="#ccc" />
+                            <Text style={styles.emptyStateText}>No members found</Text>
+                            <Text style={styles.emptyStateSubtext}>
+                                This could mean:{'\n'}
+                                • No users have registered with this department yet{'\n'}
+                                • Users need to register via the Registration screen{'\n'}
+                                • Make sure to select &quot;{departmentName}&quot; when registering
+                            </Text>
+                        </View>
+                    )}
+                </View>
+            </ScrollView>
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: '#f5f5f5',
+    },
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        padding: 20,
+        backgroundColor: '#fff',
+        borderBottomWidth: 1,
+        borderBottomColor: '#eee',
+    },
+    backButton: {
+        marginRight: 15,
+    },
+    headerTextContainer: {
+        flex: 1,
+    },
+    headerTitle: {
+        fontSize: 20,
+        fontWeight: 'bold',
+        color: '#333',
+    },
+    headerSubtitle: {
+        fontSize: 14,
+        color: '#666',
+        marginTop: 2,
+    },
+    scrollContent: {
+        padding: 20,
+    },
+    statsCard: {
+        backgroundColor: '#fff',
+        borderRadius: 16,
+        padding: 25,
+        marginBottom: 20,
+        elevation: 4,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 8,
+        alignItems: 'center',
+    },
+    statItem: {
+        alignItems: 'center',
+    },
+    statValue: {
+        fontSize: 36,
+        fontWeight: 'bold',
+        color: '#333',
+        marginTop: 10,
+    },
+    statLabel: {
+        fontSize: 14,
+        color: '#666',
+        marginTop: 5,
+    },
+    section: {
+        marginBottom: 20,
+    },
+    sectionTitle: {
+        fontSize: 18,
+        fontWeight: '600',
+        color: '#333',
+        marginBottom: 15,
+    },
+    loadingContainer: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 40,
+    },
+    loadingText: {
+        marginTop: 10,
+        color: '#666',
+        fontSize: 16,
+    },
+    userCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#fff',
+        borderRadius: 12,
+        padding: 16,
+        marginBottom: 12,
+        elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 4,
+    },
+    userAvatar: {
+        width: 50,
+        height: 50,
+        borderRadius: 25,
+        backgroundColor: '#e6f4ea',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 15,
+    },
+    userInfo: {
+        flex: 1,
+    },
+    userName: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: '#333',
+        marginBottom: 4,
+    },
+    userEmail: {
+        fontSize: 14,
+        color: '#666',
+        marginBottom: 6,
+    },
+    userMeta: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+    },
+    roleBadge: {
+        backgroundColor: '#008751',
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 12,
+    },
+    roleText: {
+        fontSize: 12,
+        color: '#fff',
+        fontWeight: '600',
+    },
+    userDate: {
+        fontSize: 12,
+        color: '#999',
+    },
+    emptyState: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 40,
+        backgroundColor: '#fff',
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: '#eee',
+        borderStyle: 'dashed',
+    },
+    emptyStateText: {
+        marginTop: 15,
+        fontSize: 18,
+        fontWeight: '600',
+        color: '#999',
+    },
+    emptyStateSubtext: {
+        marginTop: 5,
+        fontSize: 14,
+        color: '#ccc',
+        textAlign: 'center',
+    },
+});

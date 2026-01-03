@@ -2,11 +2,13 @@ import React, { useState } from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Image, Alert, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { login, register } from "../services/api";
-import { saveToken } from "../services/auth";
+import { login, register } from "@/services/api";
+import { saveToken, saveUserRole, saveUserId } from "@/services/auth";
+import { useAuth } from "@/contexts/AuthContext";
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { login: authLogin } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [secure, setSecure] = useState(true);
@@ -31,8 +33,22 @@ export default function LoginScreen() {
         }
       }
 
-      // Get user name from response
-      const userName = data?.data?.user?.name || "User";
+      // Get user details
+      const user = data?.data?.user || {};
+      const userName = user.name || "User";
+      const userRole = user.role;
+      const userId = user.id || user._id;
+
+      if (userRole) {
+        await saveUserRole(userRole);
+      }
+
+      if (userId) {
+        await saveUserId(userId);
+      }
+
+      // Update auth state
+      authLogin();
 
       // Auto-navigate to Dashboard
       router.push("/Dashboard");
@@ -92,6 +108,9 @@ export default function LoginScreen() {
       if (token) {
         await saveToken(token);
       }
+
+      // Update auth state
+      authLogin();
 
       // Auto-navigate to Dashboard
       router.push("/Dashboard");
@@ -169,7 +188,7 @@ export default function LoginScreen() {
       </TouchableOpacity>
 
       <TouchableOpacity onPress={() => router.push("/Registration")}>
-        <Text style={styles.registerLink}>Don't have an account? Register here</Text>
+
       </TouchableOpacity>
     </View>
   );

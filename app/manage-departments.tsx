@@ -2,22 +2,39 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { getDepartments, createDepartment } from './services/api';
-import { saveToken } from './services/auth';
+import { getDepartments, createDepartment, deleteDepartment, setAuthToken } from '@/services/api';
+import { getToken, saveToken, initAuthFromStore } from '@/services/auth';
+import { useAuth } from '@/contexts/AuthContext';
 
 export default function DepartmentManagementScreen() {
     const router = useRouter();
+    const { userRole } = useAuth();
     const [departments, setDepartments] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
     const [creating, setCreating] = useState(false);
+    const [deletingId, setDeletingId] = useState<string | null>(null);
     const [newDepartmentName, setNewDepartmentName] = useState('');
     const [showCreateForm, setShowCreateForm] = useState(false);
 
     useEffect(() => {
-        // Set the admin token
-        const adminToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjllNzU5MGFiLWI0NDgtNGExNC04NTg5LWQ2ZjU5ZjkwMjJmZiIsImlhdCI6MTc2MzU1MzkxMCwiZXhwIjoxNzY2MTQ1OTEwfQ.xsOsguXD5AwOH3aGYPKDac24C50vwEkR8mFc7-ZLh00";
-        saveToken(adminToken);
-        fetchDepartments();
+        // Initialize authentication and fetch data
+        const initializeAuth = async () => {
+            await initAuthFromStore();
+            const token = await getToken();
+
+            if (!token) {
+                Alert.alert(
+                    "Authentication Required",
+                    "Please login with an admin account to manage departments.",
+                    [{ text: "OK", onPress: () => router.push("/Login") }]
+                );
+                return;
+            }
+
+            // Token exists, fetch departments
+            fetchDepartments();
+        };
+        initializeAuth();
     }, []);
 
     const fetchDepartments = async () => {
@@ -29,6 +46,17 @@ export default function DepartmentManagementScreen() {
             setDepartments(deptList);
         } catch (error: any) {
             console.error("Failed to fetch departments:", error);
+
+            // Handle 401 Unauthorized
+            if (error.response?.status === 401) {
+                Alert.alert(
+                    "Session Expired",
+                    "Your session is invalid or expired. Please login again.",
+                    [{ text: "Login", onPress: () => router.push("/Login") }]
+                );
+                return;
+            }
+
             Alert.alert("Error", "Failed to load departments");
         } finally {
             setLoading(false);
@@ -43,20 +71,109 @@ export default function DepartmentManagementScreen() {
 
         try {
             setCreating(true);
+
+            // Use the current user's token (they should be logged in as admin)
+            const userToken = await getToken();
+            if (!userToken) {
+                Alert.alert("Error", "You must be logged in to create departments");
+                return;
+            }
+
+            console.log("Creating department with current user's token");
+
             const { data } = await createDepartment({ name: newDepartmentName.trim() }) as any;
             console.log("Created department:", data);
 
             Alert.alert("Success", "Department created successfully");
             setNewDepartmentName('');
             setShowCreateForm(false);
-            fetchDepartments(); // Refresh the list
+
+            // Refresh the departments list
+            fetchDepartments();
         } catch (error: any) {
             console.error("Failed to create department:", error);
-            const errorMsg = error?.response?.data?.message || "Failed to create department";
-            Alert.alert("Error", errorMsg);
+
+            // Check if it's an authorization error
+            if (error?.response?.status === 401) {
+                Alert.alert(
+                    "Unauthorized",
+                    "You don't have permission to create departments. Please ensure you're logged in as an admin."
+                );
+            } else if (error?.response?.status === 403) {
+                Alert.alert(
+                    "Forbidden",
+                    "Your account doesn't have admin privileges to create departments."
+                );
+            } else {
+                const errorMsg = error?.response?.data?.message || "Failed to create department";
+                Alert.alert("Error", errorMsg);
+            }
         } finally {
             setCreating(false);
         }
+    };
+
+    const handleDeleteDepartment = async (departmentId: string, departmentName: string) => {
+        // Check if user has permission to delete
+        const allowedRoles = ['CEO', 'ME_QC', 'ADMIN'];
+        if (!userRole || !allowedRoles.includes(userRole)) {
+            Alert.alert(
+                "Access Denied",
+                "Only ADMIN, CEO, and ME_QC users can delete departments.",
+                [{ text: "OK" }]
+            );
+            return;
+        }
+
+        // Show confirmation dialog
+        Alert.alert(
+            "Delete Department",
+            `Are you sure you want to delete "${departmentName}"? This action cannot be undone.`,
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Delete",
+                    style: "destructive",
+                    onPress: async () => {
+                        try {
+                            setDeletingId(departmentId);
+
+                            await deleteDepartment(departmentId);
+
+                            Alert.alert("Success", `Department "${departmentName}" has been deleted successfully.`);
+
+                            // Refresh the departments list
+                            fetchDepartments();
+                        } catch (error: any) {
+                            console.error("Failed to delete department:", error);
+
+                            // Handle specific error cases
+                            if (error?.response?.status === 401) {
+                                Alert.alert(
+                                    "Unauthorized",
+                                    "You don't have permission to delete departments. Please ensure you're logged in as an admin."
+                                );
+                            } else if (error?.response?.status === 403) {
+                                Alert.alert(
+                                    "Forbidden",
+                                    "Your account doesn't have admin privileges to delete departments."
+                                );
+                            } else if (error?.response?.status === 404) {
+                                Alert.alert(
+                                    "Not Found",
+                                    "This department no longer exists."
+                                );
+                            } else {
+                                const errorMsg = error?.response?.data?.message || "Failed to delete department";
+                                Alert.alert("Error", errorMsg);
+                            }
+                        } finally {
+                            setDeletingId(null);
+                        }
+                    }
+                }
+            ]
+        );
     };
 
     return (
@@ -109,19 +226,47 @@ export default function DepartmentManagementScreen() {
                             <Text style={styles.loadingText}>Loading departments...</Text>
                         </View>
                     ) : departments.length > 0 ? (
-                        departments.map((dept, index) => (
-                            <View key={dept.id || index} style={styles.departmentCard}>
-                                <View style={styles.departmentIcon}>
-                                    <Ionicons name="briefcase" size={24} color="#008751" />
+                        departments.map((dept, index) => {
+                            const allowedRoles = ['CEO', 'ME_QC', 'ADMIN'];
+                            const canDelete = userRole && allowedRoles.includes(userRole);
+                            const isDeleting = deletingId === dept.id;
+
+                            return (
+                                <View key={dept.id || index} style={styles.departmentCard}>
+                                    <TouchableOpacity
+                                        style={styles.departmentCardContent}
+                                        onPress={() => router.push(`/department/${dept.id}?name=${encodeURIComponent(dept.name)}`)}
+                                        disabled={isDeleting}
+                                    >
+                                        <View style={styles.departmentIcon}>
+                                            <Ionicons name="briefcase" size={24} color="#008751" />
+                                        </View>
+                                        <View style={styles.departmentInfo}>
+                                            <Text style={styles.departmentName}>{dept.name}</Text>
+                                            <Text style={styles.departmentDate}>
+                                                Created: {new Date(dept.created_at).toLocaleDateString()}
+                                            </Text>
+                                        </View>
+                                        <Ionicons name="chevron-forward" size={20} color="#ccc" />
+                                    </TouchableOpacity>
+
+                                    {/* Delete Button - Only visible to authorized roles */}
+                                    {canDelete && (
+                                        <TouchableOpacity
+                                            style={styles.deleteButton}
+                                            onPress={() => handleDeleteDepartment(dept.id, dept.name)}
+                                            disabled={isDeleting}
+                                        >
+                                            {isDeleting ? (
+                                                <ActivityIndicator size="small" color="#dc2626" />
+                                            ) : (
+                                                <Ionicons name="trash-outline" size={20} color="#dc2626" />
+                                            )}
+                                        </TouchableOpacity>
+                                    )}
                                 </View>
-                                <View style={styles.departmentInfo}>
-                                    <Text style={styles.departmentName}>{dept.name}</Text>
-                                    <Text style={styles.departmentDate}>
-                                        Created: {new Date(dept.created_at).toLocaleDateString()}
-                                    </Text>
-                                </View>
-                            </View>
-                        ))
+                            );
+                        })
                     ) : (
                         <View style={styles.emptyState}>
                             <Ionicons name="folder-open-outline" size={64} color="#ccc" />
@@ -274,6 +419,20 @@ const styles = StyleSheet.create({
     departmentDate: {
         fontSize: 12,
         color: '#999',
+    },
+    departmentCardContent: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    deleteButton: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: '#fee2e2',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginLeft: 12,
     },
     emptyState: {
         alignItems: 'center',

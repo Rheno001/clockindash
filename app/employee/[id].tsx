@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator, ScrollView, TouchableOpacity, Image } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { api } from '../services/api';
+import { api } from '@/services/api';
 
 export default function EmployeeDetailsScreen() {
     const { id, employeeData } = useLocalSearchParams();
@@ -14,37 +14,59 @@ export default function EmployeeDetailsScreen() {
     useEffect(() => {
         if (employeeData) {
             try {
-                // Parse employee data from params
-                const parsed = JSON.parse(employeeData as string);
-                console.log("Parsed employee data:", parsed);
+                const parsed = typeof employeeData === 'string' ? JSON.parse(employeeData) : employeeData;
                 setEmployee(parsed);
-                setLoading(false);
-            } catch (err) {
-                console.error("Failed to parse employee data:", err);
-                setError("Invalid employee data");
-                setLoading(false);
+                // If we have data passed in, we can show it immediately, but we might still want to fetch fresh data
+                if (!id) setLoading(false);
+            } catch (e) {
+                console.error("Failed to parse employeeData:", e);
             }
-        } else if (id) {
-            // Fallback: try to fetch from API
+        }
+
+        if (id) {
             fetchEmployeeDetails();
-        } else {
-            setError("No employee data provided");
+        } else if (!employeeData) {
+            setError("No employee ID provided");
             setLoading(false);
         }
     }, [id, employeeData]);
 
     const fetchEmployeeDetails = async () => {
         try {
-            setLoading(true);
-            console.log(`Fetching details for employee ID: ${id}`);
+            // Don't set loading to true if we already have data (silent update)
+            if (!employee) setLoading(true);
+
+            console.log(`Fetching fresh details for employee ID: ${id}`);
             // Try different possible endpoints
-            const { data } = await api.get(`/api/employees/${id}`);
-            console.log("Employee Details:", data);
+            let data;
+            try {
+                const response = await api.get(`/api/users/${id}`);
+                data = response.data;
+            } catch (e: any) {
+                console.log(`Failed to fetch from /api/users/${id} (Status: ${e?.response?.status}). Trying /api/employees/${id}`);
+
+                // If the first one failed, try the second one
+                try {
+                    const response = await api.get(`/api/employees/${id}`);
+                    data = response.data;
+                } catch (e2: any) {
+                    console.log(`Failed to fetch from /api/employees/${id} (Status: ${e2?.response?.status})`);
+                    throw e2; // Throw the error to be caught by the outer catch
+                }
+            }
+
+            console.log("Fresh Employee Details:", data);
             const responseData = data as any;
-            setEmployee(responseData.data || responseData);
-        } catch (err) {
-            console.error("Failed to fetch employee details:", err);
-            setError("Failed to load employee details.");
+            const freshData = responseData.data || responseData;
+
+            // Merge with existing data (fresh data takes precedence)
+            setEmployee((prev: any) => ({ ...prev, ...freshData }));
+        } catch (err: any) {
+            console.error("Failed to fetch employee details:", err?.message);
+            // Don't show error if we already have data from params
+            if (!employee && !employeeData) {
+                setError("Failed to load employee details.");
+            }
         } finally {
             setLoading(false);
         }

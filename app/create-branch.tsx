@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, ScrollView, RefreshControl } from 'react-native';
-import { createBranch, getBranches, setAuthToken } from './services/api';
-import { getToken } from './services/auth';
+import { createBranch, getBranches, setAuthToken } from '@/services/api';
+import { getToken } from '@/services/auth';
 import { useRouter } from 'expo-router';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -45,9 +45,20 @@ export default function CreateBranchScreen() {
     const fetchBranches = async () => {
         setFetchingBranches(true);
         try {
-            const { data } = await getBranches() as { data: any };
+            let data;
+            try {
+                const res = await getBranches() as { data: any };
+                data = res.data;
+            } catch (e) { }
+
+            if (!data) {
+                const { api } = await import('@/services/api');
+                const res = await api.get('/api/branches');
+                data = res.data;
+            }
+
             // Handle different response structures (data.data or just data)
-            const branchList = Array.isArray(data) ? data : (data.data || []);
+            const branchList = Array.isArray(data) ? data : (data?.data || []);
             setBranches(branchList);
         } catch (error: any) {
             console.error("Failed to fetch branches:", error);
@@ -282,11 +293,13 @@ const styles = StyleSheet.create({
         flexGrow: 1,
         padding: 20,
         backgroundColor: '#f5f5f5',
+
+
     },
     title: {
         fontSize: 28,
         fontWeight: '800',
-        marginBottom: 5,
+        marginTop: 25,
         textAlign: 'center',
         color: '#008751',
     },

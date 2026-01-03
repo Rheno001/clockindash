@@ -10,22 +10,16 @@ import {
     ScrollView,
     Alert,
     ActivityIndicator,
+    Platform,
 } from "react-native";
-import { Ionicons, Feather } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import * as Location from "expo-location";
-import { clockIn, clockOut, getAttendanceStatus, setAuthToken } from "../services/api";
-import { getToken } from "../services/auth";
+import { clockIn, clockOut, getAttendanceStatus, setAuthToken, getStaffAttendance, getCurrentUser } from "@/services/api";
+import { getToken, getUserId } from "@/services/auth";
+import { useAuth } from "@/contexts/AuthContext";
 
-interface UserData {
-    name: string;
-    email: string;
-    role: string;
-    department_id: string;
-    profile_pic_url?: string;
-    stats_score?: number;
-    leave_balance?: number;
-}
+
 
 interface AttendanceStatus {
     isClockedIn: boolean;
@@ -33,15 +27,99 @@ interface AttendanceStatus {
     clockOutTime?: string;
 }
 
+interface WorkSummary {
+    hoursWorked: number;
+    minutesWorked: number;
+    timeInOffice: string;
+    clockInTime?: string;
+    clockOutTime?: string;
+    breakTime?: number;
+}
+
+interface StaffAttendance {
+    id: string;
+    user_id: string;
+    user_name?: string;
+    branch_id: string;
+    clock_in_time: string;
+    clock_out_time?: string;
+    status: 'ON_TIME' | 'LATE' | 'ABSENT';
+    is_manual_override?: boolean;
+    override_reason?: string;
+}
+
 export default function DashboardScreen() {
     const router = useRouter();
+    const { userRole, logout } = useAuth();
     const [loading, setLoading] = useState(false);
     const [currentTime, setCurrentTime] = useState(new Date());
     const [isClockedIn, setIsClockedIn] = useState(false);
     const [clockInTime, setClockInTime] = useState<string | null>(null);
-    const [userData, setUserData] = useState<UserData | null>(null);
+    const [userName] = useState("Staff Member");
+    const [userId, setUserId] = useState<string | null>(null);
+    const [workSummary, setWorkSummary] = useState<WorkSummary | null>(null);
 
-    // Update clock every second
+    // Staff attendance data (for CEO/ME_QC)
+    const [staffAttendance, setStaffAttendance] = useState<StaffAttendance[]>([]);
+    const [userBranchId, setUserBranchId] = useState<string | null>(null);
+    const [loadingStaffData, setLoadingStaffData] = useState(false);
+
+    const fetchData = async () => {
+        if (loading) return;
+
+        try {
+            setLoading(true);
+            const token = await getToken();
+            if (!token) {
+                router.replace("/(tabs)/Login");
+                return;
+            }
+            setAuthToken(token);
+
+            // 1. Get User Data
+            const id = await getUserId();
+            let bId = userBranchId;
+            if (id) {
+                setUserId(id);
+                try {
+                    const userRes = await getCurrentUser() as any;
+                    const fetchedBId = userRes?.data?.branch_id || userRes?.branch_id;
+                    if (fetchedBId) {
+                        bId = fetchedBId;
+                        setUserBranchId(fetchedBId);
+                    }
+                } catch (e) { console.log("User fetch failed"); }
+            }
+
+            // 2. Load Attendance Status
+            try {
+                const { data } = await getAttendanceStatus() as { data: AttendanceStatus };
+                if (data?.isClockedIn) {
+                    setIsClockedIn(true);
+                    setClockInTime(data?.clockInTime || null);
+                }
+            } catch (e) { console.log("Status fetch failed"); }
+
+            // 3. Load Staff Attendance (if manager)
+            if (userRole && ['CEO', 'ME_QC'].includes(userRole)) {
+                try {
+                    setLoadingStaffData(true);
+                    const response = await getStaffAttendance(bId || undefined) as any;
+                    const attendanceList = Array.isArray(response?.data) ? response.data : (response?.data?.data || []);
+                    setStaffAttendance(attendanceList);
+                } catch (e) {
+                    setStaffAttendance([]);
+                } finally {
+                    setLoadingStaffData(false);
+                }
+            }
+        } catch (error) {
+            console.error("Dashboard load error:", error);
+        } finally {
+            setLoading(false);
+        }
+    };
+
     useEffect(() => {
         const timer = setInterval(() => {
             setCurrentTime(new Date());
@@ -49,138 +127,268 @@ export default function DashboardScreen() {
         return () => clearInterval(timer);
     }, []);
 
-    // Check if user is logged in and load attendance status
     useEffect(() => {
-        checkAuthAndLoadData();
-    }, []);
+        fetchData();
+    }, [userRole]); // Only re-fetch if role changes or on mount
 
-    const checkAuthAndLoadData = async () => {
-        const token = await getToken();
-        if (!token) {
-            Alert.alert("Not Logged In", "Please log in to access the dashboard", [
-                { text: "OK", onPress: () => router.push("/Login") },
-            ]);
-            return;
-        }
-
-        // FIX: Ensure token is set in API client
-        setAuthToken(token);
-
-        // Load attendance status
-        loadAttendanceStatus();
-    };
-
-    const loadAttendanceStatus = async () => {
-        try {
-            const { data } = await getAttendanceStatus() as { data: AttendanceStatus };
-            if (data?.isClockedIn) {
-                setIsClockedIn(true);
-                setClockInTime(data?.clockInTime || null);
-            }
-        } catch (error: any) {
-            console.log("Could not load attendance status:", error?.response?.data);
-            // It's okay if this fails, user might not have clocked in yet
-        }
-    };
 
     const getLocation = async () => {
         try {
             const { status } = await Location.requestForegroundPermissionsAsync();
             if (status !== 'granted') {
-                Alert.alert('Permission Denied', 'Permission to access location was denied. Location is required for attendance.');
+                Alert.alert('Permission Required', 'Location access is mandatory for attendance verification.');
                 return null;
             }
-
-            const location = await Location.getCurrentPositionAsync({});
-            return {
-                latitude: location.coords.latitude,
-                longitude: location.coords.longitude
-            };
+            return await Location.getCurrentPositionAsync({});
         } catch (error) {
-            console.error("Error getting location:", error);
-            Alert.alert("Location Error", "Failed to get current location. Please ensure GPS is enabled.");
+            Alert.alert("Location Error", "Unable to fetch location. Please check your GPS settings.");
             return null;
         }
     };
 
-    const handleClockIn = async () => {
+    const canClockIn = (): boolean => {
+        const now = new Date();
+        const currentHour = now.getHours();
+        const currentMinute = now.getMinutes();
+        const currentTimeInMinutes = currentHour * 60 + currentMinute;
+        const sevenAMInMinutes = 7 * 60; // 420 minutes
+
+        return currentTimeInMinutes >= sevenAMInMinutes;
+    };
+
+    const canClockOut = (): boolean => {
+        const now = new Date();
+        const currentHour = now.getHours();
+        const currentMinute = now.getMinutes();
+        const currentTimeInMinutes = currentHour * 60 + currentMinute;
+        const sixPMInMinutes = 18 * 60; // 1080 minutes
+
+        return currentTimeInMinutes < sixPMInMinutes;
+    };
+
+    const getTimeUntilClockIn = (): string => {
+        const now = new Date();
+        const currentHour = now.getHours();
+        const currentMinute = now.getMinutes();
+
+        if (currentHour >= 7) return "Available now";
+
+        const minutesUntil7AM = (7 - currentHour - 1) * 60 + (60 - currentMinute);
+        return `Available in ${7 - currentHour - 1}h ${60 - currentMinute}m`;
+    };
+
+    const getTimeUntilClockOutDisabled = (): string => {
+        const now = new Date();
+        const currentHour = now.getHours();
+        const currentMinute = now.getMinutes();
+        const timeInMinutes = currentHour * 60 + currentMinute;
+        const sixPMInMinutes = 18 * 60;
+
+        if (timeInMinutes < sixPMInMinutes) {
+            const minutesUntil6PM = sixPMInMinutes - timeInMinutes;
+            const hours = Math.floor(minutesUntil6PM / 60);
+            const minutes = minutesUntil6PM % 60;
+            return `Clock out available for ${hours}h ${minutes}m`;
+        }
+
+        return "Clock out window closed";
+    };
+
+    const handleAttendanceAction = async () => {
+        // Validation: Check time restrictions
+        if (!isClockedIn && !canClockIn()) {
+            Alert.alert(
+                "⏰ Clock In Not Available",
+                `You can only clock in from 7:00 AM onwards.\n${getTimeUntilClockIn()}`,
+                [{ text: "OK", style: "cancel" }]
+            );
+            return;
+        }
+
+        if (isClockedIn && !canClockOut()) {
+            Alert.alert(
+                "⏰ Clock Out Window Closed",
+                `You cannot clock out after 6:00 PM.\n${getTimeUntilClockOutDisabled()}`,
+                [{ text: "OK", style: "cancel" }]
+            );
+            return;
+        }
+
         setLoading(true);
         try {
-            // Get location first
             const location = await getLocation();
             if (!location) {
                 setLoading(false);
                 return;
             }
 
-            const { data } = await clockIn(location);
-            console.log("Clock-in response:", data);
-            setIsClockedIn(true);
-            setClockInTime(new Date().toISOString());
-            Alert.alert(
-                "Clocked In! ✓",
-                `Welcome! You clocked in at ${formatTime(new Date())}\nLocation: ${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}`,
-                [{ text: "OK" }]
-            );
+            if (isClockedIn) {
+                // Clock Out Logic
+                Alert.alert(
+                    "Confirm Clock Out",
+                    "End your shift for today?",
+                    [
+                        { text: "Cancel", style: "cancel" },
+                        {
+                            text: "Confirm",
+                            style: "destructive",
+                            onPress: async () => {
+                                try {
+                                    const response = await clockOut({ latitude: location.coords.latitude, longitude: location.coords.longitude }) as any;
+                                    const responseData = response?.data;
+
+                                    setIsClockedIn(false);
+                                    setClockInTime(null);
+
+                                    // Parse response for detailed feedback - matches user's payload structure
+                                    const message = responseData?.message || "Clocked out successfully.";
+                                    const data = responseData?.data;
+
+                                    // Build detailed summary message
+                                    let detailedMessage = message;
+
+                                    // Calculate and store work summary
+                                    let summary: WorkSummary | null = null;
+                                    if (data?.start && data?.end) {
+                                        summary = calculateWorkSummary(data.start, data.end);
+                                        setWorkSummary(summary);
+
+                                        const startTime = new Date(data.start);
+                                        const endTime = new Date(data.end);
+
+                                        detailedMessage += `\n\n⏰ Shift Summary:`;
+                                        detailedMessage += `\n  Start: ${startTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
+                                        detailedMessage += `\n  End: ${endTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
+                                        detailedMessage += `\n  📊 Hours Worked: ${summary.hoursWorked}h ${summary.minutesWorked}m`;
+                                        detailedMessage += `\n  🏢 Time in Office: ${summary.timeInOffice}`;
+                                    }
+
+                                    // Add hours worked from API if available
+                                    if (data?.hours_worked !== undefined) {
+                                        const hoursWorked = data.hours_worked;
+                                        const hoursDisplay = hoursWorked >= 1
+                                            ? `${Math.floor(hoursWorked)} hrs ${Math.round((hoursWorked % 1) * 60)} mins`
+                                            : `${Math.round(hoursWorked * 60)} mins`;
+                                        // Note: only add if not already added from calculation
+                                        if (!summary) {
+                                            detailedMessage += `\n  ⏱️ Hours Worked: ${hoursDisplay}`;
+                                        }
+                                    }
+
+                                    // Add branch information
+                                    if (data?.branch) {
+                                        const branch = data.branch;
+                                        detailedMessage += `\n\n📍 Location: ${branch.name}`;
+                                        if (branch.address) {
+                                            detailedMessage += `\n📫 Address: ${branch.address}`;
+                                        }
+                                    }
+
+                                    detailedMessage += `\n\nHave a great day!`;
+
+                                    Alert.alert("✅ Clock Out Successful", detailedMessage);
+                                } catch (err: any) {
+                                    const errorMsg = err?.response?.data?.message || "Failed to clock out.";
+                                    Alert.alert("❌ Clock Out Failed", errorMsg);
+                                }
+                            }
+                        }
+                    ]
+                );
+            } else {
+                // Clock In Logic
+                try {
+                    const response = await clockIn({ latitude: location.coords.latitude, longitude: location.coords.longitude }) as any;
+                    const responseData = response?.data;
+
+                    console.log("Clock-in response:", JSON.stringify(responseData, null, 2));
+
+                    // Parse the response
+                    const message = responseData?.message || "Clocked in successfully.";
+                    const attendance = responseData?.data?.attendance;
+                    const branch = responseData?.data?.branch;
+
+                    // Update state
+                    setIsClockedIn(true);
+                    const clockInTimeValue = attendance?.clock_in_time || new Date().toISOString();
+                    setClockInTime(clockInTimeValue);
+
+                    // Build detailed message
+                    let detailedMessage = message;
+
+                    if (branch) {
+                        detailedMessage += `\n\n📍 Branch: ${branch.name}`;
+                        if (branch.address) {
+                            detailedMessage += `\n📫 Address: ${branch.address}`;
+                        }
+                    }
+
+                    if (attendance) {
+                        const clockInTime = new Date(attendance.clock_in_time);
+                        detailedMessage += `\n\n🕐 Time: ${clockInTime.toLocaleTimeString('en-US', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hour12: true
+                        })}`;
+
+                        // Show status with appropriate emoji
+                        const status = attendance.status;
+                        const statusEmoji = status === 'LATE' ? '⚠️' : status === 'ON_TIME' ? '✅' : '📋';
+                        detailedMessage += `\n${statusEmoji} Status: ${status}`;
+
+                        if (attendance.user_id && userId) {
+                            detailedMessage += `\n👤 User ID: ${attendance.user_id}`;
+                        }
+                    }
+
+                    // Show success alert with detailed information
+                    Alert.alert("✅ Clock In Successful", detailedMessage);
+
+                } catch (err: any) {
+                    const errorMsg = err?.response?.data?.message || "Failed to clock in.";
+                    Alert.alert("❌ Clock In Failed", errorMsg);
+                }
+            }
         } catch (error: any) {
-            console.error("Clock-in error:", error?.response?.data);
-            const errorMsg =
-                error?.response?.data?.message || "Failed to clock in. Please try again.";
-            Alert.alert("Clock-In Failed", errorMsg);
+            const errorMsg = error?.response?.data?.message || "Operation failed.";
+            Alert.alert("❌ Error", errorMsg);
         } finally {
             setLoading(false);
         }
     };
 
-    const handleClockOut = async () => {
-        Alert.alert(
-            "Clock Out",
-            "Are you sure you want to clock out?",
-            [
-                { text: "Cancel", style: "cancel" },
-                {
-                    text: "Clock Out",
-                    style: "destructive",
-                    onPress: async () => {
-                        setLoading(true);
-                        try {
-                            // Get location first
-                            const location = await getLocation();
-                            if (!location) {
-                                setLoading(false);
-                                return;
-                            }
+    const calculateWorkSummary = (startTime: string, endTime: string): WorkSummary => {
+        const start = new Date(startTime);
+        const end = new Date(endTime);
+        const diffMs = end.getTime() - start.getTime();
+        const diffMins = Math.floor(diffMs / 60000);
+        const hours = Math.floor(diffMins / 60);
+        const minutes = diffMins % 60;
 
-                            const { data } = await clockOut(location);
-                            console.log("Clock-out response:", data);
-                            setIsClockedIn(false);
-                            const clockOutTime = new Date();
-                            Alert.alert(
-                                "Clocked Out! ✓",
-                                `You clocked out at ${formatTime(clockOutTime)}\nLocation: ${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}\n\nHave a great day!`,
-                                [{ text: "OK" }]
-                            );
-                            setClockInTime(null);
-                        } catch (error: any) {
-                            console.error("Clock-out error:", error?.response?.data);
-                            const errorMsg =
-                                error?.response?.data?.message ||
-                                "Failed to clock out. Please try again.";
-                            Alert.alert("Clock-Out Failed", errorMsg);
-                        } finally {
-                            setLoading(false);
-                        }
-                    },
-                },
-            ]
-        );
+        return {
+            hoursWorked: hours,
+            minutesWorked: minutes,
+            timeInOffice: `${hours}h ${minutes}m`,
+            clockInTime: startTime,
+            clockOutTime: endTime,
+            breakTime: 0
+        };
+    };
+
+    const formatWorkSummary = (summary: WorkSummary): string => {
+        let summaryText = `⏱️ Work Summary:\n`;
+        summaryText += `  • Hours Worked: ${summary.hoursWorked}h ${summary.minutesWorked}m\n`;
+        summaryText += `  • Time in Office: ${summary.timeInOffice}`;
+        if (summary.breakTime && summary.breakTime > 0) {
+            summaryText += `\n  • Break Time: ${summary.breakTime}m`;
+        }
+        return summaryText;
     };
 
     const formatTime = (date: Date) => {
         return date.toLocaleTimeString("en-US", {
             hour: "2-digit",
             minute: "2-digit",
-            second: "2-digit",
             hour12: true,
         });
     };
@@ -194,194 +402,458 @@ export default function DashboardScreen() {
         });
     };
 
+    const handleLogout = () => {
+        Alert.alert(
+            "Logout",
+            "Are you sure you want to logout?",
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Logout",
+                    style: "destructive",
+                    onPress: () => logout()
+                }
+            ]
+        );
+    };
+
+    const isAdmin = userRole && ['CEO', 'ME_QC', 'ADMIN'].includes(userRole);
+
     return (
         <SafeAreaView style={styles.container}>
-            <StatusBar barStyle="light-content" backgroundColor="#008751" />
+            <StatusBar barStyle="dark-content" backgroundColor="#fff" />
 
-            <ScrollView showsVerticalScrollIndicator={false}>
-                {/* Header */}
-                <View style={styles.header}>
-                    <View style={styles.headerTop}>
-                        <View>
-                            <Text style={styles.greeting}>Welcome Back!</Text>
-                            <Text style={styles.userName}>URNI Team Member</Text>
-                        </View>
-                        <TouchableOpacity style={styles.profileButton}>
-                            <Ionicons name="person-circle-outline" size={40} color="#fff" />
-                        </TouchableOpacity>
-                    </View>
-
-                    {/* Live Clock */}
-                    <View style={styles.clockCard}>
-                        <Ionicons name="time-outline" size={24} color="#008751" />
-                        <View style={styles.clockInfo}>
-                            <Text style={styles.currentTime}>{formatTime(currentTime)}</Text>
-                            <Text style={styles.currentDate}>{formatDate(currentTime)}</Text>
-                        </View>
-                    </View>
-                </View>
-
-                {/* Status Card */}
-                <View style={styles.statusCard}>
-                    <View style={styles.statusHeader}>
-                        <View
-                            style={[
-                                styles.statusIndicator,
-                                isClockedIn ? styles.statusActive : styles.statusInactive,
-                            ]}
-                        />
-                        <Text style={styles.statusText}>
-                            {isClockedIn ? "Currently Clocked In" : "Not Clocked In"}
-                        </Text>
-                    </View>
-                    {isClockedIn && clockInTime && (
-                        <View style={styles.clockInInfo}>
-                            <Feather name="clock" size={16} color="#666" />
-                            <Text style={styles.clockInText}>
-                                Clocked in at {formatTime(new Date(clockInTime))}
-                            </Text>
-                        </View>
+            {/* Formal Header */}
+            <View style={styles.header}>
+                <View>
+                    <Text style={styles.headerTitle}>Dashboard</Text>
+                    <Text style={styles.headerSubtitle}>{formatDate(currentTime)}</Text>
+                    {userId && (
+                        <Text style={styles.userIdText}>ID: {userId}</Text>
                     )}
                 </View>
+                <TouchableOpacity style={styles.userInfo} onPress={handleLogout} activeOpacity={0.7}>
+                    <View style={styles.userTextContainer}>
+                        <Text style={styles.userName}>{userName}</Text>
+                        <Text style={styles.userRole}>{userRole || "Employee"}</Text>
+                    </View>
+                    <View style={styles.avatarContainer}>
+                        <Text style={styles.avatarText}>{userName.charAt(0)}</Text>
+                    </View>
+                </TouchableOpacity>
+            </View>
 
-                {/* Clock In/Out Buttons */}
-                <View style={styles.actionSection}>
-                    <Text style={styles.sectionTitle}>Attendance</Text>
+            <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.scrollContent}
+                refreshControl={undefined} // Add refresh control if needed
+            >
 
-                    {!isClockedIn ? (
-                        <TouchableOpacity
-                            style={[styles.clockInButton, loading && styles.buttonDisabled]}
-                            onPress={handleClockIn}
-                            disabled={loading}
-                        >
-                            {loading ? (
-                                <ActivityIndicator color="#fff" />
-                            ) : (
-                                <>
-                                    <View style={styles.buttonIconContainer}>
-                                        <Ionicons name="log-in-outline" size={28} color="#fff" />
+                {/* Attendance Section - For Staff Only */}
+                {userRole && ['GENERAL_STAFF', 'ADMIN'].includes(userRole) && (
+                    <View style={styles.sectionContainer}>
+                        <Text style={styles.sectionHeader}>ATTENDANCE</Text>
+                        <View style={styles.attendanceCard}>
+                            <View style={styles.attendanceRow}>
+                                <View>
+                                    <Text style={styles.timeDisplay}>{formatTime(currentTime)}</Text>
+                                    <Text style={styles.statusLabel}>
+                                        Status: <Text style={isClockedIn ? styles.textGreen : styles.textRed}>
+                                            {isClockedIn ? "Active" : "Inactive"}
+                                        </Text>
+                                    </Text>
+                                </View>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.actionButton,
+                                        isClockedIn ? (canClockOut() ? styles.btnOutlineRed : styles.btnDisabledRed) : (canClockIn() ? styles.btnSolidGreen : styles.btnDisabledGreen),
+                                        loading && styles.btnDisabled,
+                                        (isClockedIn && !canClockOut()) && styles.btnDisabled,
+                                        (!isClockedIn && !canClockIn()) && styles.btnDisabled
+                                    ]}
+                                    onPress={handleAttendanceAction}
+                                    disabled={loading || (!isClockedIn && !canClockIn()) || (isClockedIn && !canClockOut())}
+                                >
+                                    {loading ? (
+                                        <ActivityIndicator color={isClockedIn ? "#dc2626" : "#fff"} />
+                                    ) : (
+                                        <Text style={[
+                                            styles.btnText,
+                                            isClockedIn ? styles.textRed : styles.textWhite
+                                        ]}>
+                                            {isClockedIn ? "Clock Out" : "Clock In"}
+                                        </Text>
+                                    )}
+                                </TouchableOpacity>
+                            </View>
+
+                            {/* Time Restriction Indicator */}
+                            <View style={styles.timeRestrictionContainer}>
+                                {!isClockedIn && !canClockIn() ? (
+                                    <View style={styles.restrictionAlert}>
+                                        <Ionicons name="lock-closed-outline" size={14} color="#dc2626" />
+                                        <Text style={styles.restrictionText}>
+                                            ⏰ Clock in available from 7:00 AM
+                                        </Text>
                                     </View>
-                                    <View style={styles.buttonTextContainer}>
-                                        <Text style={styles.buttonTitle}>Clock In</Text>
-                                        <Text style={styles.buttonSubtitle}>Start your workday</Text>
+                                ) : isClockedIn && !canClockOut() ? (
+                                    <View style={styles.restrictionAlert}>
+                                        <Ionicons name="lock-closed-outline" size={14} color="#dc2626" />
+                                        <Text style={styles.restrictionText}>
+                                            ⏰ Clock out window closed (ends at 6:00 PM)
+                                        </Text>
                                     </View>
-                                    <Ionicons name="chevron-forward" size={24} color="#fff" />
-                                </>
+                                ) : null}
+                            </View>
+
+                            {isClockedIn && clockInTime && (
+                                <View style={styles.clockDetailsSection}>
+                                    <View style={styles.clockInfoContainer}>
+                                        <Ionicons name="time-outline" size={16} color="#666" />
+                                        <Text style={styles.clockInfoText}>
+                                            Started shift at {formatTime(new Date(clockInTime))}
+                                        </Text>
+                                    </View>
+
+                                    {/* Work Summary Section */}
+                                    <View style={styles.workSummaryContainer}>
+                                        <Text style={styles.workSummaryTitle}>📊 Work Summary</Text>
+
+                                        <View style={styles.summaryRow}>
+                                            <View style={styles.summaryItem}>
+                                                <Text style={styles.summaryLabel}>⏱️ Time in Office</Text>
+                                                <Text style={styles.summaryValue}>
+                                                    {clockInTime ? (() => {
+                                                        const inTime = new Date(clockInTime);
+                                                        const now = new Date();
+                                                        const diffMins = Math.floor((now.getTime() - inTime.getTime()) / 60000);
+                                                        const hours = Math.floor(diffMins / 60);
+                                                        const mins = diffMins % 60;
+                                                        return `${hours}h ${mins}m`;
+                                                    })() : "N/A"}
+                                                </Text>
+                                            </View>
+
+                                            <View style={styles.summaryItem}>
+                                                <Text style={styles.summaryLabel}>🏢 Current Status</Text>
+                                                <Text style={[styles.summaryValue, styles.textGreen]}>
+                                                    Clocked In
+                                                </Text>
+                                            </View>
+                                        </View>
+
+                                        <View style={styles.summaryRow}>
+                                            <View style={styles.summaryItem}>
+                                                <Text style={styles.summaryLabel}>🕐 Clock In Time</Text>
+                                                <Text style={styles.summaryValue}>
+                                                    {formatTime(new Date(clockInTime))}
+                                                </Text>
+                                            </View>
+
+                                            <View style={styles.summaryItem}>
+                                                <Text style={styles.summaryLabel}>📅 Today&apos;s Date</Text>
+                                                <Text style={styles.summaryValue}>
+                                                    {currentTime.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                                </Text>
+                                            </View>
+                                        </View>
+                                    </View>
+                                </View>
                             )}
-                        </TouchableOpacity>
-                    ) : (
-                        <TouchableOpacity
-                            style={[styles.clockOutButton, loading && styles.buttonDisabled]}
-                            onPress={handleClockOut}
-                            disabled={loading}
-                        >
-                            {loading ? (
-                                <ActivityIndicator color="#fff" />
-                            ) : (
-                                <>
-                                    <View style={styles.buttonIconContainer}>
-                                        <Ionicons name="log-out-outline" size={28} color="#fff" />
+
+                            {!isClockedIn && workSummary && (
+                                <View style={styles.completedSummaryContainer}>
+                                    <Text style={styles.completedSummaryTitle}>✅ Last Shift Summary</Text>
+
+                                    <View style={styles.summaryRow}>
+                                        <View style={styles.summaryItem}>
+                                            <Text style={styles.summaryLabel}>⏱️ Hours Worked</Text>
+                                            <Text style={styles.summaryValue}>
+                                                {workSummary.hoursWorked}h {workSummary.minutesWorked}m
+                                            </Text>
+                                        </View>
+
+                                        <View style={styles.summaryItem}>
+                                            <Text style={styles.summaryLabel}>🏢 Time in Office</Text>
+                                            <Text style={styles.summaryValue}>
+                                                {workSummary.timeInOffice}
+                                            </Text>
+                                        </View>
                                     </View>
-                                    <View style={styles.buttonTextContainer}>
-                                        <Text style={styles.buttonTitle}>Clock Out</Text>
-                                        <Text style={styles.buttonSubtitle}>End your workday</Text>
-                                    </View>
-                                    <Ionicons name="chevron-forward" size={24} color="#fff" />
-                                </>
+
+                                    {workSummary.clockInTime && workSummary.clockOutTime && (
+                                        <View style={styles.summaryRow}>
+                                            <View style={styles.summaryItem}>
+                                                <Text style={styles.summaryLabel}>🕐 Clock In</Text>
+                                                <Text style={styles.summaryValue}>
+                                                    {formatTime(new Date(workSummary.clockInTime))}
+                                                </Text>
+                                            </View>
+
+                                            <View style={styles.summaryItem}>
+                                                <Text style={styles.summaryLabel}>🕔 Clock Out</Text>
+                                                <Text style={styles.summaryValue}>
+                                                    {formatTime(new Date(workSummary.clockOutTime))}
+                                                </Text>
+                                            </View>
+                                        </View>
+                                    )}
+                                </View>
                             )}
-                        </TouchableOpacity>
-                    )}
-                </View>
-
-                {/* Quick Stats */}
-                <View style={styles.statsSection}>
-                    <Text style={styles.sectionTitle}>Quick Stats</Text>
-                    <View style={styles.statsGrid}>
-                        <View style={styles.statCard}>
-                            <View style={styles.statIconContainer}>
-                                <Ionicons name="calendar-outline" size={24} color="#008751" />
-                            </View>
-                            <Text style={styles.statValue}>20</Text>
-                            <Text style={styles.statLabel}>Days Present</Text>
                         </View>
+                    </View>
+                )}
 
-                        <View style={styles.statCard}>
-                            <View style={styles.statIconContainer}>
-                                <Ionicons name="time-outline" size={24} color="#f59e0b" />
+                {/* Staff Activity Summary - For Managers Only */}
+                {userRole && ['CEO', 'ME_QC'].includes(userRole) && (
+                    <View style={styles.sectionContainer}>
+                        <Text style={styles.sectionHeader}>STAFF ACTIVITY SUMMARY</Text>
+
+                        {loadingStaffData ? (
+                            <View style={styles.loadingContainer}>
+                                <ActivityIndicator size="large" color="#3b82f6" />
+                                <Text style={styles.loadingText}>Loading staff attendance...</Text>
                             </View>
-                            <Text style={styles.statValue}>5</Text>
-                            <Text style={styles.statLabel}>Late Arrivals</Text>
+                        ) : staffAttendance.length === 0 ? (
+                            <View style={styles.emptyContainer}>
+                                <Text style={styles.emptyText}>No attendance records today</Text>
+                            </View>
+                        ) : (
+                            <>
+                                {/* Late Arrivals Card */}
+                                <View style={styles.activityCard}>
+                                    <View style={styles.activityCardHeader}>
+                                        <Ionicons name="alert-circle-outline" size={20} color="#dc2626" />
+                                        <Text style={styles.activityCardTitle}>Late Arrivals</Text>
+                                        <View style={styles.badgeRed}>
+                                            <Text style={styles.badgeText}>
+                                                {staffAttendance.filter(s => s.status === 'LATE').length}
+                                            </Text>
+                                        </View>
+                                    </View>
+
+                                    {staffAttendance.filter(s => s.status === 'LATE').length > 0 ? (
+                                        <View style={styles.activityList}>
+                                            {staffAttendance.filter(s => s.status === 'LATE').map((staff, idx) => {
+                                                const clockInDate = new Date(staff.clock_in_time);
+                                                const lateBy = clockInDate.getHours() === 7
+                                                    ? (clockInDate.getMinutes())
+                                                    : ((clockInDate.getHours() - 7) * 60 + clockInDate.getMinutes());
+
+                                                return (
+                                                    <View key={idx} style={styles.activityItem}>
+                                                        <View style={styles.staffInfo}>
+                                                            <View style={styles.statusBadgeLate}>
+                                                                <Text style={styles.badgeDot}>●</Text>
+                                                            </View>
+                                                            <View style={styles.staffDetails}>
+                                                                <Text style={styles.staffName}>{staff.user_name || 'Staff Member'}</Text>
+                                                                <Text style={styles.staffTime}>
+                                                                    Clocked in at {formatTime(clockInDate)}
+                                                                </Text>
+                                                                <Text style={styles.lateInfo}>
+                                                                    ⏰ Late by {lateBy} minutes
+                                                                </Text>
+                                                            </View>
+                                                        </View>
+                                                    </View>
+                                                );
+                                            })}
+                                        </View>
+                                    ) : (
+                                        <Text style={styles.noDataText}>No late arrivals today ✓</Text>
+                                    )}
+                                </View>
+
+                                {/* Hours Summary Card */}
+                                <View style={styles.activityCard}>
+                                    <View style={styles.activityCardHeader}>
+                                        <Ionicons name="time-outline" size={20} color="#3b82f6" />
+                                        <Text style={styles.activityCardTitle}>Hours In Office</Text>
+                                    </View>
+
+                                    <View style={styles.hoursSummary}>
+                                        <View style={styles.statsBox}>
+                                            <Text style={styles.statsLabel}>Average Hours</Text>
+                                            <Text style={styles.statsValue}>
+                                                {staffAttendance.length > 0 ? (
+                                                    (() => {
+                                                        const totalHours = staffAttendance.reduce((sum, staff) => {
+                                                            if (staff.clock_out_time) {
+                                                                const clockIn = new Date(staff.clock_in_time);
+                                                                const clockOut = new Date(staff.clock_out_time);
+                                                                const diff = (clockOut.getTime() - clockIn.getTime()) / (1000 * 60 * 60);
+                                                                return sum + diff;
+                                                            }
+                                                            return sum;
+                                                        }, 0);
+                                                        const avgHours = (totalHours / staffAttendance.filter(s => s.clock_out_time).length).toFixed(1);
+                                                        return `${avgHours}h`;
+                                                    })()
+                                                ) : '0h'}
+                                            </Text>
+                                        </View>
+
+                                        <View style={styles.statsBox}>
+                                            <Text style={styles.statsLabel}>Currently In</Text>
+                                            <Text style={styles.statsValue}>
+                                                {staffAttendance.filter(s => !s.clock_out_time).length} staff
+                                            </Text>
+                                        </View>
+
+                                        <View style={styles.statsBox}>
+                                            <Text style={styles.statsLabel}>Clocked Out</Text>
+                                            <Text style={styles.statsValue}>
+                                                {staffAttendance.filter(s => s.clock_out_time).length} staff
+                                            </Text>
+                                        </View>
+                                    </View>
+                                </View>
+                            </>
+                        )}
+                    </View>
+                )}
+
+                {/* Metrics Grid */}
+                <View style={styles.sectionContainer}>
+                    <Text style={styles.sectionHeader}>PERFORMANCE METRICS</Text>
+                    <View style={styles.gridContainer}>
+                        <View style={styles.metricCard}>
+                            <Text style={styles.metricValue}>22</Text>
+                            <Text style={styles.metricLabel}>Days Present</Text>
+                            <View style={[styles.indicatorBar, { backgroundColor: '#10b981', width: '80%' }]} />
                         </View>
-
-                        <View style={styles.statCard}>
-                            <View style={styles.statIconContainer}>
-                                <Ionicons name="sunny-outline" size={24} color="#3b82f6" />
-                            </View>
-                            <Text style={styles.statValue}>20</Text>
-                            <Text style={styles.statLabel}>Leave Balance</Text>
+                        <View style={styles.metricCard}>
+                            <Text style={styles.metricValue}>98%</Text>
+                            <Text style={styles.metricLabel}>Punctuality</Text>
+                            <View style={[styles.indicatorBar, { backgroundColor: '#3b82f6', width: '98%' }]} />
                         </View>
-
-                        <View style={styles.statCard}>
-                            <View style={styles.statIconContainer}>
-                                <Ionicons name="trophy-outline" size={24} color="#ef4444" />
-                            </View>
-                            <Text style={styles.statValue}>100</Text>
-                            <Text style={styles.statLabel}>Score</Text>
+                        <View style={styles.metricCard}>
+                            <Text style={styles.metricValue}>12</Text>
+                            <Text style={styles.metricLabel}>Leave Balance</Text>
+                            <View style={[styles.indicatorBar, { backgroundColor: '#f59e0b', width: '40%' }]} />
+                        </View>
+                        <View style={styles.metricCard}>
+                            <Text style={styles.metricValue}>0</Text>
+                            <Text style={styles.metricLabel}>Pending Issues</Text>
+                            <View style={[styles.indicatorBar, { backgroundColor: '#ef4444', width: '5%' }]} />
                         </View>
                     </View>
                 </View>
+                <View style={styles.sectionContainer}>
+                    <Text style={styles.sectionHeader}>QUICK ACCESS</Text>
+                    <View style={styles.listContainer}>
+                        {/* Hide Ticket Management for GENERAL_STAFF */}
+                        {userRole !== 'GENERAL_STAFF' && (
+                            <TouchableOpacity
+                                style={styles.listItem}
+                                onPress={() => router.push("/manage-tickets")}
+                            >
+                                <View style={styles.listIconBox}>
+                                    <MaterialCommunityIcons name="ticket-confirmation-outline" size={22} color="#444" />
+                                </View>
+                                <Text style={styles.listItemText}>Ticket Management</Text>
+                                <Ionicons name="chevron-forward" size={20} color="#ccc" />
+                            </TouchableOpacity>
+                        )}
 
-                {/* Quick Actions */}
-                <View style={styles.quickActionsSection}>
-                    <Text style={styles.sectionTitle}>Quick Actions</Text>
-                    <TouchableOpacity style={styles.actionItem}>
-                        <View style={styles.actionIconContainer}>
-                            <Ionicons name="document-text-outline" size={24} color="#008751" />
-                        </View>
-                        <Text style={styles.actionText}>View Attendance History</Text>
-                        <Ionicons name="chevron-forward" size={20} color="#999" />
-                    </TouchableOpacity>
+                        <TouchableOpacity
+                            style={styles.listItem}
+                            onPress={() => router.push("/manage-messages")}
+                        >
+                            <View style={styles.listIconBox}>
+                                <MaterialCommunityIcons name="message-text-outline" size={22} color="#444" />
+                            </View>
+                            <Text style={styles.listItemText}>Messages</Text>
+                            <View style={styles.badgeMini}>
+                                <Text style={styles.badgeMiniText}>1</Text>
+                            </View>
+                            <Ionicons name="chevron-forward" size={20} color="#ccc" />
+                        </TouchableOpacity>
 
-                    <TouchableOpacity style={styles.actionItem}>
-                        <View style={styles.actionIconContainer}>
-                            <Ionicons name="calendar-outline" size={24} color="#008751" />
-                        </View>
-                        <Text style={styles.actionText}>Request Leave</Text>
-                        <Ionicons name="chevron-forward" size={20} color="#999" />
-                    </TouchableOpacity>
+                        <TouchableOpacity
+                            style={styles.listItem}
+                            onPress={() => router.push("/leave-request")}
+                        >
+                            <View style={styles.listIconBox}>
+                                <MaterialCommunityIcons name="calendar-clock" size={22} color="#444" />
+                            </View>
+                            <Text style={styles.listItemText}>Leave Request</Text>
+                            <Ionicons name="chevron-forward" size={20} color="#ccc" />
+                        </TouchableOpacity>
 
-                    <TouchableOpacity style={styles.actionItem}>
-                        <View style={styles.actionIconContainer}>
-                            <Ionicons name="settings-outline" size={24} color="#008751" />
-                        </View>
-                        <Text style={styles.actionText}>Settings</Text>
-                        <Ionicons name="chevron-forward" size={20} color="#999" />
-                    </TouchableOpacity>
+                        <TouchableOpacity style={styles.listItem}>
+                            <View style={styles.listIconBox}>
+                                <MaterialCommunityIcons name="file-document-outline" size={22} color="#444" />
+                            </View>
+                            <Text style={styles.listItemText}>My Reports</Text>
+                            <Ionicons name="chevron-forward" size={20} color="#ccc" />
+                        </TouchableOpacity>
 
-                    {/* Temporary Button for Branch Creation */}
-                    <TouchableOpacity
-                        style={styles.actionItem}
-                        onPress={() => router.push("/create-branch")}
-                    >
-                        <View style={styles.actionIconContainer}>
-                            <Ionicons name="business-outline" size={24} color="#008751" />
-                        </View>
-                        <Text style={styles.actionText}>Create Branch (Admin)</Text>
-                        <Ionicons name="chevron-forward" size={20} color="#999" />
-                    </TouchableOpacity>
+                        {/* Issue Ticket - Only for CEO and ME_QC */}
+                        {userRole && ['CEO', 'ME_QC'].includes(userRole) && (
+                            <TouchableOpacity
+                                style={styles.listItem}
+                                onPress={() => router.push("/manage-tickets")}
+                            >
+                                {/* <View style={[styles.listIconBox, { backgroundColor: '#fee2e2' }]}>
+                                    <MaterialCommunityIcons name="alert-circle-outline" size={22} color="#dc2626" />
+                                </View> */}
+                                <Text style={[styles.listItemText, { color: '#dc2626', fontWeight: '600' }]}>Issue Ticket to Staff</Text>
+                                <Ionicons name="chevron-forward" size={20} color="#dc2626" />
+                            </TouchableOpacity>
+                        )}
 
-                    {/* Department Management Button */}
-                    <TouchableOpacity
-                        style={styles.actionItem}
-                        onPress={() => router.push("/manage-departments")}
-                    >
-                        <View style={styles.actionIconContainer}>
-                            <Ionicons name="briefcase-outline" size={24} color="#008751" />
-                        </View>
-                        <Text style={styles.actionText}>Manage Departments (Admin)</Text>
-                        <Ionicons name="chevron-forward" size={20} color="#999" />
-                    </TouchableOpacity>
+                        {isAdmin && (
+                            <>
+                                <TouchableOpacity
+                                    style={styles.listItem}
+                                    onPress={() => router.push("/manage-departments")}
+                                >
+                                    <View style={styles.listIconBox}>
+                                        <MaterialCommunityIcons name="domain" size={22} color="#444" />
+                                    </View>
+                                    <Text style={styles.listItemText}>Department Control</Text>
+                                    <Ionicons name="chevron-forward" size={20} color="#ccc" />
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={styles.listItem}
+                                    onPress={() => router.push("/create-branch")}
+                                >
+                                    <View style={styles.listIconBox}>
+                                        <MaterialCommunityIcons name="office-building-plus" size={22} color="#444" />
+                                    </View>
+                                    <Text style={styles.listItemText}>Branch Management</Text>
+                                    <Ionicons name="chevron-forward" size={20} color="#ccc" />
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={styles.listItem}
+                                    onPress={() => router.push("/manage-branches")}
+                                >
+                                    <View style={styles.listIconBox}>
+                                        <MaterialCommunityIcons name="office-building" size={22} color="#444" />
+                                    </View>
+                                    <Text style={styles.listItemText}>View All Branches</Text>
+                                    <Ionicons name="chevron-forward" size={20} color="#ccc" />
+                                </TouchableOpacity>
+                            </>
+                        )}
+
+                        <TouchableOpacity
+                            style={[styles.listItem, { borderBottomWidth: 0 }]}
+                            onPress={handleLogout}
+                        >
+                            <View style={[styles.listIconBox, { backgroundColor: '#fee2e2' }]}>
+                                <Ionicons name="log-out-outline" size={22} color="#dc2626" />
+                            </View>
+                            <Text style={[styles.listItemText, { color: '#dc2626' }]}>Logout</Text>
+                            <Ionicons name="chevron-forward" size={20} color="#dc2626" />
+                        </TouchableOpacity>
+                    </View>
                 </View>
+
             </ScrollView>
         </SafeAreaView>
     );
@@ -390,245 +862,436 @@ export default function DashboardScreen() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: "#f5f5f5",
+        backgroundColor: "#f4f6f8", // Light gray corporate background
     },
     header: {
-        backgroundColor: "#008751",
-        paddingTop: 20,
-        paddingBottom: 30,
+        backgroundColor: "#fff",
         paddingHorizontal: 20,
-        borderBottomLeftRadius: 30,
-        borderBottomRightRadius: 30,
-    },
-    headerTop: {
+        paddingVertical: 15,
+        borderBottomWidth: 1,
+        borderBottomColor: "#e1e4e8",
         flexDirection: "row",
         justifyContent: "space-between",
         alignItems: "center",
-        marginBottom: 20,
     },
-    greeting: {
-        fontSize: 16,
-        color: "#ccffcc",
-        fontWeight: "500",
-    },
-    userName: {
-        fontSize: 24,
-        color: "#fff",
+    headerTitle: {
+        fontSize: 20,
         fontWeight: "700",
-        marginTop: 4,
+        color: "#1f2937",
+        letterSpacing: 0.5,
     },
-    profileButton: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: "rgba(255, 255, 255, 0.2)",
-        justifyContent: "center",
-        alignItems: "center",
+    headerSubtitle: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 2,
+        textTransform: "uppercase",
+        fontWeight: "600",
     },
-    clockCard: {
-        backgroundColor: "#fff",
-        borderRadius: 16,
-        padding: 20,
-        flexDirection: "row",
-        alignItems: "center",
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.1,
-        shadowRadius: 8,
-        elevation: 5,
+    userIdText: {
+        fontSize: 10,
+        color: "#9ca3af",
+        marginTop: 2,
+        fontFamily: "monospace",
     },
-    clockInfo: {
-        marginLeft: 15,
-        flex: 1,
-    },
-    currentTime: {
-        fontSize: 28,
-        fontWeight: "700",
-        color: "#111",
-    },
-    currentDate: {
-        fontSize: 14,
-        color: "#666",
-        marginTop: 4,
-    },
-    statusCard: {
-        backgroundColor: "#fff",
-        marginHorizontal: 20,
-        marginTop: 20,
-        padding: 20,
-        borderRadius: 16,
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.08,
-        shadowRadius: 8,
-        elevation: 3,
-    },
-    statusHeader: {
+    userInfo: {
         flexDirection: "row",
         alignItems: "center",
     },
-    statusIndicator: {
-        width: 12,
-        height: 12,
-        borderRadius: 6,
+    userTextContainer: {
+        alignItems: "flex-end",
         marginRight: 10,
     },
-    statusActive: {
-        backgroundColor: "#10b981",
-    },
-    statusInactive: {
-        backgroundColor: "#ef4444",
-    },
-    statusText: {
-        fontSize: 16,
-        fontWeight: "600",
-        color: "#111",
-    },
-    clockInInfo: {
-        flexDirection: "row",
-        alignItems: "center",
-        marginTop: 12,
-        paddingTop: 12,
-        borderTopWidth: 1,
-        borderTopColor: "#f0f0f0",
-    },
-    clockInText: {
+    userName: {
         fontSize: 14,
-        color: "#666",
-        marginLeft: 8,
+        fontWeight: "600",
+        color: "#1f2937",
     },
-    actionSection: {
-        paddingHorizontal: 20,
-        marginTop: 30,
+    userRole: {
+        fontSize: 11,
+        color: "#008751",
+        fontWeight: "500",
     },
-    sectionTitle: {
-        fontSize: 20,
-        fontWeight: "700",
-        color: "#111",
-        marginBottom: 15,
-    },
-    clockInButton: {
+    avatarContainer: {
+        width: 36,
+        height: 36,
+        borderRadius: 18,
         backgroundColor: "#008751",
-        borderRadius: 16,
-        padding: 20,
-        flexDirection: "row",
-        alignItems: "center",
-        shadowColor: "#008751",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-        elevation: 6,
-    },
-    clockOutButton: {
-        backgroundColor: "#ef4444",
-        borderRadius: 16,
-        padding: 20,
-        flexDirection: "row",
-        alignItems: "center",
-        shadowColor: "#ef4444",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-        elevation: 6,
-    },
-    buttonDisabled: {
-        opacity: 0.6,
-    },
-    buttonIconContainer: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: "rgba(255, 255, 255, 0.2)",
         justifyContent: "center",
         alignItems: "center",
     },
-    buttonTextContainer: {
-        flex: 1,
-        marginLeft: 15,
-    },
-    buttonTitle: {
-        fontSize: 20,
-        fontWeight: "700",
+    avatarText: {
         color: "#fff",
+        fontSize: 16,
+        fontWeight: "600",
     },
-    buttonSubtitle: {
+    scrollContent: {
+        padding: 20,
+    },
+    sectionContainer: {
+        marginBottom: 25,
+    },
+    sectionHeader: {
+        fontSize: 12,
+        fontWeight: "700",
+        color: "#9ca3af",
+        marginBottom: 10,
+        letterSpacing: 1,
+        textTransform: "uppercase",
+    },
+    attendanceCard: {
+        backgroundColor: "#fff",
+        borderRadius: 8,
+        padding: 20,
+        borderWidth: 1,
+        borderColor: "#e5e7eb",
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 2,
+        elevation: 2,
+    },
+    attendanceRow: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+    },
+    timeDisplay: {
+        fontSize: 32,
+        fontWeight: "700",
+        color: "#111",
+        fontVariant: ["tabular-nums"],
+    },
+    statusLabel: {
         fontSize: 14,
-        color: "rgba(255, 255, 255, 0.8)",
+        color: "#6b7280",
         marginTop: 4,
     },
-    statsSection: {
-        paddingHorizontal: 20,
-        marginTop: 30,
+    actionButton: {
+        paddingVertical: 10,
+        paddingHorizontal: 24,
+        borderRadius: 6,
+        minWidth: 120,
+        alignItems: "center",
+        justifyContent: "center",
     },
-    statsGrid: {
+    btnSolidGreen: {
+        backgroundColor: "#008751",
+    },
+    btnOutlineRed: {
+        backgroundColor: "transparent",
+        borderWidth: 1,
+        borderColor: "#dc2626",
+    },
+    btnDisabledGreen: {
+        backgroundColor: "#d1fae5",
+        borderWidth: 1,
+        borderColor: "#a7f3d0",
+    },
+    btnDisabledRed: {
+        backgroundColor: "#fee2e2",
+        borderWidth: 1,
+        borderColor: "#fecaca",
+    },
+    btnDisabled: {
+        opacity: 0.6,
+    },
+    btnText: {
+        fontSize: 14,
+        fontWeight: "600",
+    },
+    textWhite: {
+        color: "#fff",
+    },
+    textRed: {
+        color: "#dc2626",
+    },
+    textGreen: {
+        color: "#008751",
+    },
+    timeRestrictionContainer: {
+        marginTop: 10,
+    },
+    restrictionAlert: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "#fef2f2",
+        paddingVertical: 8,
+        paddingHorizontal: 10,
+        borderRadius: 6,
+        borderLeftWidth: 3,
+        borderLeftColor: "#dc2626",
+    },
+    restrictionText: {
+        fontSize: 12,
+        color: "#dc2626",
+        marginLeft: 8,
+        fontWeight: "500",
+    },
+    clockInfoContainer: {
+        flexDirection: "row",
+        alignItems: "center",
+        marginTop: 15,
+        paddingTop: 15,
+        borderTopWidth: 1,
+        borderTopColor: "#f3f4f6",
+    },
+    clockInfoText: {
+        fontSize: 13,
+        color: "#6b7280",
+        marginLeft: 6,
+    },
+    clockDetailsSection: {
+        marginTop: 15,
+        paddingTop: 15,
+        borderTopWidth: 1,
+        borderTopColor: "#f3f4f6",
+    },
+    workSummaryContainer: {
+        marginTop: 12,
+        padding: 12,
+        backgroundColor: "#f0fdf4",
+        borderRadius: 6,
+        borderLeftWidth: 4,
+        borderLeftColor: "#10b981",
+    },
+    workSummaryTitle: {
+        fontSize: 13,
+        fontWeight: "600",
+        color: "#065f46",
+        marginBottom: 10,
+    },
+    completedSummaryContainer: {
+        marginTop: 12,
+        padding: 12,
+        backgroundColor: "#f0f9ff",
+        borderRadius: 6,
+        borderLeftWidth: 4,
+        borderLeftColor: "#3b82f6",
+    },
+    completedSummaryTitle: {
+        fontSize: 13,
+        fontWeight: "600",
+        color: "#0c4a6e",
+        marginBottom: 10,
+    },
+    summaryRow: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        marginBottom: 8,
+    },
+    summaryItem: {
+        flex: 1,
+        marginRight: 8,
+    },
+    summaryLabel: {
+        fontSize: 11,
+        color: "#6b7280",
+        marginBottom: 3,
+        fontWeight: "500",
+    },
+    summaryValue: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#1f2937",
+    },
+    gridContainer: {
         flexDirection: "row",
         flexWrap: "wrap",
         justifyContent: "space-between",
     },
-    statCard: {
-        backgroundColor: "#fff",
-        borderRadius: 16,
-        padding: 20,
+    metricCard: {
         width: "48%",
+        backgroundColor: "#fff",
+        borderRadius: 8,
+        padding: 15,
         marginBottom: 15,
-        alignItems: "center",
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.08,
-        shadowRadius: 8,
-        elevation: 3,
+        borderWidth: 1,
+        borderColor: "#e5e7eb",
     },
-    statIconContainer: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: "#f0fdf4",
+    metricValue: {
+        fontSize: 24,
+        fontWeight: "700",
+        color: "#1f2937",
+    },
+    metricLabel: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 4,
+        marginBottom: 10,
+    },
+    indicatorBar: {
+        height: 4,
+        borderRadius: 2,
+    },
+    listContainer: {
+        backgroundColor: "#fff",
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: "#e5e7eb",
+        overflow: "hidden",
+    },
+    listItem: {
+        flexDirection: "row",
+        alignItems: "center",
+        padding: 16,
+        borderBottomWidth: 1,
+        borderBottomColor: "#f3f4f6",
+    },
+    listIconBox: {
+        width: 32,
+        height: 32,
+        borderRadius: 6,
+        backgroundColor: "#f3f4f6",
         justifyContent: "center",
         alignItems: "center",
-        marginBottom: 12,
+        marginRight: 12,
     },
-    statValue: {
-        fontSize: 28,
-        fontWeight: "700",
-        color: "#111",
+    listItemText: {
+        flex: 1,
+        fontSize: 15,
+        color: "#374151",
+        fontWeight: "500",
     },
-    statLabel: {
-        fontSize: 13,
-        color: "#666",
-        marginTop: 4,
-        textAlign: "center",
+    badgeMini: {
+        backgroundColor: "#008751",
+        width: 18,
+        height: 18,
+        borderRadius: 9,
+        justifyContent: "center",
+        alignItems: "center",
+        marginRight: 8,
     },
-    quickActionsSection: {
-        paddingHorizontal: 20,
-        marginTop: 30,
-        marginBottom: 30,
+    badgeMiniText: {
+        color: "#fff",
+        fontSize: 10,
+        fontWeight: "bold",
     },
-    actionItem: {
+    // Staff Activity Summary Styles
+    loadingContainer: {
+        justifyContent: "center",
+        alignItems: "center",
+        paddingVertical: 30,
+    },
+    loadingText: {
+        marginTop: 10,
+        color: "#6b7280",
+        fontSize: 14,
+    },
+    emptyContainer: {
+        justifyContent: "center",
+        alignItems: "center",
+        paddingVertical: 30,
+        backgroundColor: "#f9fafb",
+        borderRadius: 8,
+    },
+    emptyText: {
+        color: "#9ca3af",
+        fontSize: 14,
+    },
+    activityCard: {
         backgroundColor: "#fff",
-        borderRadius: 12,
-        padding: 16,
+        borderRadius: 8,
+        padding: 15,
+        marginBottom: 15,
+        borderWidth: 1,
+        borderColor: "#e5e7eb",
+    },
+    activityCardHeader: {
         flexDirection: "row",
         alignItems: "center",
         marginBottom: 12,
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 4,
-        elevation: 2,
     },
-    actionIconContainer: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        backgroundColor: "#f0fdf4",
-        justifyContent: "center",
-        alignItems: "center",
-        marginRight: 15,
-    },
-    actionText: {
+    activityCardTitle: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#1f2937",
+        marginLeft: 8,
         flex: 1,
-        fontSize: 16,
-        color: "#111",
+    },
+    badgeRed: {
+        backgroundColor: "#fee2e2",
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 12,
+    },
+    badgeText: {
+        fontSize: 12,
+        fontWeight: "600",
+        color: "#dc2626",
+    },
+    badgeDot: {
+        color: "#fff",
+        fontSize: 6,
+    },
+    activityList: {
+        marginTop: 10,
+    },
+    activityItem: {
+        paddingVertical: 10,
+        borderBottomWidth: 1,
+        borderBottomColor: "#f3f4f6",
+    },
+    staffInfo: {
+        flexDirection: "row",
+        alignItems: "flex-start",
+    },
+    statusBadgeLate: {
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: "#dc2626",
+        marginRight: 10,
+        marginTop: 2,
+    },
+    staffDetails: {
+        flex: 1,
+    },
+    staffName: {
+        fontSize: 13,
+        fontWeight: "600",
+        color: "#1f2937",
+    },
+    staffTime: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 2,
+    },
+    lateInfo: {
+        fontSize: 12,
+        color: "#dc2626",
         fontWeight: "500",
+        marginTop: 4,
+    },
+    noDataText: {
+        fontSize: 13,
+        color: "#10b981",
+        textAlign: "center",
+        paddingVertical: 10,
+        fontWeight: "500",
+    },
+    hoursSummary: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        marginTop: 10,
+    },
+    statsBox: {
+        flex: 1,
+        backgroundColor: "#f9fafb",
+        paddingVertical: 12,
+        paddingHorizontal: 10,
+        borderRadius: 6,
+        marginHorizontal: 4,
+        alignItems: "center",
+    },
+    statsLabel: {
+        fontSize: 11,
+        color: "#6b7280",
+        marginBottom: 4,
+        fontWeight: "500",
+    },
+    statsValue: {
+        fontSize: 16,
+        fontWeight: "700",
+        color: "#3b82f6",
     },
 });

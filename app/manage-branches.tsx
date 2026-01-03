@@ -1,0 +1,600 @@
+import React, { useState, useEffect } from 'react';
+import {
+    View,
+    Text,
+    StyleSheet,
+    ScrollView,
+    TouchableOpacity,
+    ActivityIndicator,
+    RefreshControl,
+    SafeAreaView,
+    StatusBar,
+    Alert,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { getBranches, getBranchEmployees, setAuthToken } from '@/services/api';
+import { getToken } from '@/services/auth';
+
+interface Employee {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    phone?: string;
+}
+
+interface Branch {
+    id: string;
+    name: string;
+    address: string;
+    location_city: string;
+    gps_lat: string;
+    gps_long: string;
+    radius_meters: number;
+    created_at: string;
+    employees?: {
+        total?: number;
+        count?: number;
+        data?: Employee[];
+    };
+}
+
+export default function BranchesScreen() {
+    const router = useRouter();
+    const [branches, setBranches] = useState<Branch[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+
+
+    useEffect(() => {
+        loadBranches();
+    }, []);
+
+    const loadBranches = async () => {
+        try {
+            setLoading(true);
+            setError(null);
+
+            // Use the actual logged-in user token
+            const token = await getToken();
+            if (!token) {
+                setError('Authentication required. Please login again.');
+                setLoading(false);
+                return;
+            }
+
+            console.log("🔑 Using active session token...");
+            setAuthToken(token);
+
+            console.log("📡 Fetching all branches...");
+            console.log("📡 Fetching all branches...");
+            let response;
+            try {
+                response = await getBranches();
+            } catch (e) {
+                console.warn("Primary branch fetch failed");
+            }
+
+            if (!response) {
+                console.log("⚠️ Attempting fallback fetch...");
+                const { api } = await import('@/services/api');
+                response = await api.get('/api/branches');
+            }
+
+            console.log("📦 Response received");
+
+            let branchesData: Branch[] = [];
+
+            // Parse response - handle different response structures
+            if (response && typeof response === 'object') {
+                if ('data' in response) {
+                    const data = (response as any).data;
+
+                    if (data && typeof data === 'object' && 'data' in data) {
+                        // Nested structure: { data: { data: [...] } }
+                        branchesData = data.data;
+                    } else if (Array.isArray(data)) {
+                        // Array structure: { data: [...] }
+                        branchesData = data;
+                    } else if (data && typeof data === 'object') {
+                        // Single object or object with branches property
+                        branchesData = data.branches || [data];
+                    }
+                } else if (Array.isArray(response)) {
+                    branchesData = response;
+                }
+            }
+
+            console.log(`✅ Loaded ${branchesData.length} branches. Fetching employees for each...`);
+
+            // Fetch employees for each branch
+            const branchesWithEmployees = await Promise.all(
+                branchesData.map(async (branch) => {
+                    try {
+                        const empResponse = await getBranchEmployees(branch.id) as any;
+                        let employeesData: Employee[] = [];
+                        let total = 0;
+
+                        if (empResponse?.data) {
+                            if (Array.isArray(empResponse.data)) {
+                                employeesData = empResponse.data;
+                                total = employeesData.length;
+                            } else if (empResponse.data.data && Array.isArray(empResponse.data.data)) {
+                                employeesData = empResponse.data.data;
+                                total = empResponse.data.total || employeesData.length;
+                            }
+                        }
+
+                        return {
+                            ...branch,
+                            employees: {
+                                total: total,
+                                count: employeesData.length,
+                                data: employeesData
+                            }
+                        };
+                    } catch (empErr) {
+                        console.warn(`Failed to fetch employees for branch ${branch.name}:`, empErr);
+                        return branch; // Return branch without extra employee info if fetch fails
+                    }
+                })
+            );
+
+            setBranches(branchesWithEmployees);
+
+            // Log each branch with employee count
+            branchesWithEmployees.forEach((branch, index) => {
+                const employeeCount = branch.employees?.total || branch.employees?.count || branch.employees?.data?.length || 0;
+                console.log(`${index + 1}. ${branch.name} - ${employeeCount} employees`);
+            });
+
+        } catch (err: any) {
+            console.error("❌ Failed to load branches:", err?.message);
+            console.error("Error status:", err?.response?.status);
+            console.error("Error data:", err?.response?.data);
+
+            const errorMessage = err?.response?.data?.message || err?.message || 'Failed to load branches';
+            setError(errorMessage);
+
+            Alert.alert(
+                'Error Loading Branches',
+                errorMessage,
+                [
+                    { text: 'Retry', onPress: loadBranches },
+                    { text: 'Cancel', style: 'cancel' }
+                ]
+            );
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
+        }
+    };
+
+    const handleRefresh = () => {
+        setRefreshing(true);
+        loadBranches();
+    };
+
+    const handleBranchPress = (branch: Branch) => {
+        router.push({
+            pathname: `/branch/${branch.id}` as any,
+        });
+    };
+
+    const getTotalEmployees = () => {
+        return branches.reduce((total, branch) => {
+            return total + (branch.employees?.total || branch.employees?.count || branch.employees?.data?.length || 0);
+        }, 0);
+    };
+
+    if (loading && !refreshing) {
+        return (
+            <SafeAreaView style={styles.container}>
+                <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+                <View style={styles.header}>
+                    <TouchableOpacity style={styles.headerBack} onPress={() => router.back()}>
+                        <Ionicons name="arrow-back" size={24} color="#333" />
+                        <Text style={styles.headerTitle}>All Branches</Text>
+                    </TouchableOpacity>
+                </View>
+                <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="large" color="#008751" />
+                    <Text style={styles.loadingText}>Loading branches...</Text>
+                </View>
+            </SafeAreaView>
+        );
+    }
+
+    if (error && branches.length === 0) {
+        return (
+            <SafeAreaView style={styles.container}>
+                <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+                <View style={styles.header}>
+                    <TouchableOpacity style={styles.headerBack} onPress={() => router.back()}>
+                        <Ionicons name="arrow-back" size={24} color="#333" />
+                        <Text style={styles.headerTitle}>All Branches</Text>
+                    </TouchableOpacity>
+                </View>
+                <View style={styles.errorContainer}>
+                    <Ionicons name="alert-circle" size={60} color="#ef4444" />
+                    <Text style={styles.errorText}>{error}</Text>
+                    <TouchableOpacity style={styles.retryButton} onPress={loadBranches}>
+                        <Text style={styles.retryButtonText}>Retry</Text>
+                    </TouchableOpacity>
+                </View>
+            </SafeAreaView>
+        );
+    }
+
+    return (
+        <SafeAreaView style={styles.container}>
+            <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+
+            <View style={styles.header}>
+                <TouchableOpacity style={styles.headerBack} onPress={() => router.back()}>
+                    <Ionicons name="arrow-back" size={24} color="#333" />
+                    <Text style={styles.headerTitle}>All Branches</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={handleRefresh}>
+                    <Ionicons name="refresh" size={24} color="#333" />
+                </TouchableOpacity>
+            </View>
+
+            <ScrollView
+                contentContainerStyle={styles.scrollContent}
+                refreshControl={
+                    <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={["#008751"]} />
+                }
+            >
+                {/* Summary Card */}
+                <View style={styles.summaryCard}>
+                    <View style={styles.summaryRow}>
+                        <View style={styles.summaryItem}>
+                            <Ionicons name="business" size={32} color="#008751" />
+                            <Text style={styles.summaryValue}>{branches.length}</Text>
+                            <Text style={styles.summaryLabel}>Total Branches</Text>
+                        </View>
+                        <View style={styles.summaryDivider} />
+                        <View style={styles.summaryItem}>
+                            <Ionicons name="people" size={32} color="#008751" />
+                            <Text style={styles.summaryValue}>{getTotalEmployees()}</Text>
+                            <Text style={styles.summaryLabel}>Total Employees</Text>
+                        </View>
+                    </View>
+                </View>
+
+                {/* Branches List */}
+                <View style={styles.branchesSection}>
+                    <Text style={styles.sectionTitle}>Branches</Text>
+
+                    {branches.length === 0 ? (
+                        <View style={styles.emptyState}>
+                            <Ionicons name="business-outline" size={64} color="#ccc" />
+                            <Text style={styles.emptyStateText}>No branches found</Text>
+                            <Text style={styles.emptyStateSubtext}>
+                                There are no branches registered in the system yet.
+                            </Text>
+                        </View>
+                    ) : (
+                        branches.map((branch) => {
+                            const employeeCount = branch.employees?.total || branch.employees?.count || branch.employees?.data?.length || 0;
+                            const employees = branch.employees?.data || [];
+
+                            return (
+                                <TouchableOpacity
+                                    key={branch.id}
+                                    style={styles.branchCard}
+                                    onPress={() => handleBranchPress(branch)}
+                                >
+                                    <View style={styles.branchHeader}>
+                                        <View style={styles.branchIcon}>
+                                            <Ionicons name="business" size={24} color="#008751" />
+                                        </View>
+                                        <View style={styles.branchInfo}>
+                                            <Text style={styles.branchName}>{branch.name}</Text>
+                                            <View style={styles.locationRow}>
+                                                <Ionicons name="location-outline" size={14} color="#666" />
+                                                <Text style={styles.branchLocation}>
+                                                    {branch.address}, {branch.location_city}
+                                                </Text>
+                                            </View>
+                                        </View>
+                                        <Ionicons name="chevron-forward" size={20} color="#999" />
+                                    </View>
+
+                                    {/* Employee Count */}
+                                    <View style={styles.employeeStats}>
+                                        <View style={styles.statBadge}>
+                                            <Ionicons name="people" size={16} color="#008751" />
+                                            <Text style={styles.statText}>
+                                                {employeeCount} {employeeCount === 1 ? 'Employee' : 'Employees'}
+                                            </Text>
+                                        </View>
+                                        <View style={styles.statBadge}>
+                                            <Ionicons name="navigate" size={16} color="#666" />
+                                            <Text style={styles.statText}>{branch.radius_meters}m radius</Text>
+                                        </View>
+                                    </View>
+
+                                    {/* Employees List Preview */}
+                                    {employees.length > 0 && (
+                                        <View style={styles.employeesPreview}>
+                                            <Text style={styles.employeesPreviewTitle}>Assigned Employees:</Text>
+                                            {employees.slice(0, 3).map((employee, index) => (
+                                                <View key={employee.id || index} style={styles.employeePreviewItem}>
+                                                    <View style={styles.employeeAvatar}>
+                                                        <Text style={styles.employeeAvatarText}>
+                                                            {employee.name?.charAt(0).toUpperCase() || 'U'}
+                                                        </Text>
+                                                    </View>
+                                                    <View style={styles.employeePreviewInfo}>
+                                                        <Text style={styles.employeePreviewName}>{employee.name}</Text>
+                                                        <Text style={styles.employeePreviewRole}>{employee.role}</Text>
+                                                    </View>
+                                                </View>
+                                            ))}
+                                            {employees.length > 3 && (
+                                                <Text style={styles.moreEmployeesText}>
+                                                    +{employees.length - 3} more employees
+                                                </Text>
+                                            )}
+                                        </View>
+                                    )}
+                                </TouchableOpacity>
+                            );
+                        })
+                    )}
+                </View>
+            </ScrollView>
+        </SafeAreaView>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: '#f5f5f5',
+    },
+    loadingContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    loadingText: {
+        marginTop: 10,
+        color: '#666',
+        fontSize: 16,
+    },
+    errorContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 20,
+    },
+    errorText: {
+        marginTop: 15,
+        marginBottom: 20,
+        color: '#ef4444',
+        fontSize: 16,
+        textAlign: 'center',
+    },
+    retryButton: {
+        backgroundColor: '#008751',
+        paddingHorizontal: 30,
+        paddingVertical: 12,
+        borderRadius: 8,
+    },
+    retryButtonText: {
+        color: '#fff',
+        fontSize: 16,
+        fontWeight: '600',
+    },
+    header: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        padding: 20,
+        backgroundColor: '#fff',
+        borderBottomWidth: 1,
+        borderBottomColor: '#eee',
+        marginTop: 20,
+    },
+    headerBack: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    headerTitle: {
+        fontSize: 20,
+        fontWeight: 'bold',
+        marginLeft: 10,
+        color: '#333',
+    },
+    scrollContent: {
+        padding: 20,
+    },
+    summaryCard: {
+        backgroundColor: '#fff',
+        borderRadius: 16,
+        padding: 20,
+        marginBottom: 20,
+        elevation: 4,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 8,
+    },
+    summaryRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-around',
+        alignItems: 'center',
+    },
+    summaryItem: {
+        flex: 1,
+        alignItems: 'center',
+    },
+    summaryValue: {
+        fontSize: 32,
+        fontWeight: 'bold',
+        color: '#008751',
+        marginTop: 8,
+    },
+    summaryLabel: {
+        fontSize: 14,
+        color: '#666',
+        marginTop: 4,
+    },
+    summaryDivider: {
+        width: 1,
+        height: 60,
+        backgroundColor: '#eee',
+    },
+    branchesSection: {
+        marginBottom: 20,
+    },
+    sectionTitle: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        color: '#333',
+        marginBottom: 15,
+    },
+    branchCard: {
+        backgroundColor: '#fff',
+        borderRadius: 12,
+        padding: 16,
+        marginBottom: 12,
+        elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 4,
+    },
+    branchHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 12,
+    },
+    branchIcon: {
+        width: 48,
+        height: 48,
+        borderRadius: 24,
+        backgroundColor: '#e6f4ea',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 12,
+    },
+    branchInfo: {
+        flex: 1,
+    },
+    branchName: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: '#333',
+        marginBottom: 4,
+    },
+    locationRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    branchLocation: {
+        fontSize: 14,
+        color: '#666',
+        marginLeft: 4,
+    },
+    employeeStats: {
+        flexDirection: 'row',
+        gap: 10,
+        marginBottom: 12,
+    },
+    statBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#f5f5f5',
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 16,
+        gap: 6,
+    },
+    statText: {
+        fontSize: 13,
+        color: '#666',
+        fontWeight: '500',
+    },
+    employeesPreview: {
+        borderTopWidth: 1,
+        borderTopColor: '#f0f0f0',
+        paddingTop: 12,
+        marginTop: 4,
+    },
+    employeesPreviewTitle: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: '#666',
+        marginBottom: 8,
+        textTransform: 'uppercase',
+        letterSpacing: 0.5,
+    },
+    employeePreviewItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 8,
+    },
+    employeeAvatar: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: '#e6f4ea',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 10,
+    },
+    employeeAvatarText: {
+        fontSize: 14,
+        fontWeight: 'bold',
+        color: '#008751',
+    },
+    employeePreviewInfo: {
+        flex: 1,
+    },
+    employeePreviewName: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: '#333',
+    },
+    employeePreviewRole: {
+        fontSize: 12,
+        color: '#666',
+        marginTop: 2,
+    },
+    moreEmployeesText: {
+        fontSize: 13,
+        color: '#008751',
+        fontWeight: '600',
+        marginTop: 4,
+        marginLeft: 42,
+    },
+    emptyState: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 40,
+        backgroundColor: '#fff',
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: '#eee',
+        borderStyle: 'dashed',
+    },
+    emptyStateText: {
+        fontSize: 18,
+        fontWeight: '600',
+        color: '#666',
+        marginTop: 15,
+    },
+    emptyStateSubtext: {
+        fontSize: 14,
+        color: '#999',
+        marginTop: 8,
+        textAlign: 'center',
+    },
+});

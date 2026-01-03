@@ -1,113 +1,76 @@
-# Testing Guide for URNI App Login
+# Testing Guide - Authentication & Splash Screen
 
-## What Was Fixed
+## How to Test
 
-### Issues Resolved:
-1. ✅ **Removed hardcoded test credentials** - Login form now starts empty
-2. ✅ **Added loading indicators** - Button shows spinner while processing
-3. ✅ **Improved error messages** - Clear guidance when account doesn't exist
-4. ✅ **Added registration link** - Easy navigation to registration page
-5. ✅ **Better UX flow** - Disabled button during loading, better feedback
+### 1. Test Splash Screen
+1. **Reload the app** (press `r` in the Expo terminal or shake device)
+2. You should see:
+   - URNI logo
+   - "Welcome to URNI!" text
+   - Subtitle message
+   - Loading indicator
+3. After **2 seconds**, it should automatically navigate to the Login page
 
-## How to Test the Login Flow
+### 2. Test Authentication Protection
 
-### Option 1: Quick Register (Recommended for Testing)
-1. Open the app in your browser or emulator
-2. Navigate to the Login screen
-3. Enter any email (e.g., `test@example.com`)
-4. Enter any password (e.g., `password123`)
-5. Click **Login**
-6. You'll see an alert: "Account Not Found"
-7. Click **"Quick Register"** button
-8. The app will automatically:
-   - Create an account with minimal info
-   - Log you in
-   - Save your token
-9. ✅ You should see "Success" message!
+#### Without Login (Should Redirect to Login):
+1. Try to access any of these routes directly:
+   - `/Dashboard`
+   - `/manage-tickets`
+   - `/manage-departments`
+   - `/create-branch`
+2. **Expected Result:** You should be automatically redirected to the Login page
 
-### Option 2: Manual Registration
-1. Click **"Don't have an account? Register here"** link
-2. Fill in all the registration fields:
-   - Full Name
-   - Email
-   - Role (e.g., Student, Staff, HOD)
-   - Phone Number
-   - Date of Birth (YYYY-MM-DD format)
-   - Department
-   - Password
-3. Click **"Register Now"**
-4. Go back to Login screen
-5. Enter your email and password
-6. Click **Login**
-7. ✅ You should be logged in!
+#### With Login (Should Allow Access):
+1. Go to the Login page
+2. Enter valid credentials and login
+3. You should be redirected to the Dashboard
+4. Now try accessing protected routes - they should work!
 
-### Option 3: Use Existing Account
-If you already have an account in the database:
-1. Enter your registered email
-2. Enter your password
-3. Click **Login**
-4. ✅ Success!
+### 3. Test Public Routes (Should Work Without Login)
+These routes should be accessible without authentication:
+- Splash screen (`/`)
+- Login page (`/(tabs)/Login`)
+- Registration page (`/(tabs)/Registration`)
+- Home page (`/(tabs)/index`)
 
-## Expected Behavior
+## Expo Commands
 
-### During Login:
-- ⏳ Button shows loading spinner
-- 🔒 Button is disabled (can't click multiple times)
-- 📱 Loading state prevents accidental double-submissions
-
-### On Success:
-- ✅ Alert shows "Success" message
-- 🔑 JWT token is saved securely
-- 📊 Server response shown in debug box (if enabled)
-
-### On 401 Error (Account Not Found):
-- ⚠️ Clear message: "The email '[email]' is not registered or the password is incorrect"
-- 🎯 Two options offered:
-  - **Register Manually** - Takes you to full registration form
-  - **Quick Register** - Auto-creates account with minimal info
-- ❌ Cancel option to try again
-
-### On Other Errors:
-- 🔴 Shows error status and message
-- 📝 Debug info displayed in response box
-
-## Testing Checklist
-
-- [ ] Empty form shows validation error
-- [ ] Loading spinner appears when clicking Login
-- [ ] Button is disabled during loading
-- [ ] 401 error shows helpful message
-- [ ] Quick Register creates account and logs in
-- [ ] Manual registration link works
-- [ ] Successful login saves token
-- [ ] Server response debug box shows data
-
-## API Endpoints Being Used
-
-- **Login**: `POST https://urni-project-backend.onrender.com/api/auth/login`
-- **Register**: `POST https://urni-project-backend.onrender.com/api/auth/register`
-
-## Notes
-
-- The backend is hosted on Render (free tier), so first request may be slow (cold start)
-- JWT tokens are stored securely using `expo-secure-store`
-- Debug response box helps you see what the server returns
-- Quick Register uses your email prefix as the name (e.g., `test@example.com` → name: "test")
+While the dev server is running, press:
+- `a` - Open on Android device/emulator
+- `i` - Open on iOS simulator (macOS only)
+- `w` - Open in web browser
+- `r` - Reload the app
+- `m` - Toggle menu
+- `j` - Open debugger
 
 ## Troubleshooting
 
-### "Network Error"
-- Check your internet connection
-- Backend might be starting up (wait 30 seconds and try again)
+### Issue: Splash screen doesn't navigate
+**Solution:** Check the console for errors. The navigation happens after 2 seconds.
 
-### "401 Unauthorized"
-- Account doesn't exist → Use Quick Register or Manual Registration
-- Wrong password → Check your password
+### Issue: Still can access protected routes without login
+**Solution:** 
+1. Clear app data/cache
+2. Restart the Expo server with `npx expo start --clear`
+3. Check if token exists in storage (might be from previous login)
 
-### "500 Server Error"
-- Backend issue - check server logs
-- Try again in a few moments
+### Issue: Redirected to login even after logging in
+**Solution:**
+1. Check if `authLogin()` is being called in Login.tsx
+2. Verify token is being saved properly
+3. Check console for auth errors
 
----
+### Issue: Icon errors
+**Solution:** The icon mapping has been fixed. If you see icon errors, make sure you're only using the mapped icons in `icon-symbol.tsx`
 
-**Happy Testing! 🎉**
+## Current Mapped Icons
+- `house.fill` → home
+- `paperplane.fill` → send
+- `chevron.left.forwardslash.chevron.right` → code
+- `chevron.right` → chevron-right
+- `dashboard.fill` → dashboard
+- `person.badge.plus.fill` → person-add
+- `arrow.right.square.fill` → login
+
+To add more icons, update the `MAPPING` object in `components/ui/icon-symbol.tsx`
