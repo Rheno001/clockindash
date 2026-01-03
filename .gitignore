@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
 
 # dependencies
@@ -41,3 +42,6 @@ app-example
 # generated native folders
 /ios
 /android
+=======
+node_modules
+>>>>>>> 790ac2d1537d33afc1fb6838bcd32520809cde70
