@@ -13,9 +13,10 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { createLeaveRequest, api, setAuthToken } from '@/services/api';
+import { createLeaveRequest, getMyLeaveRequests, api, setAuthToken } from '@/services/api';
 import { getToken } from '@/services/auth';
 import { useAuth } from '@/contexts/AuthContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { Calendar } from 'react-native-calendars';
 import { Modal } from 'react-native';
 
@@ -29,41 +30,12 @@ interface LeaveRequest {
     created_at: string;
 }
 
-    const LEAVE_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjIxMThmMDAxLWNiNDMtNDg5ZS1hOTUzLTBlYmM3MWQ3YTg3OCIsImlhdCI6MTc2MzU2Mjg3NSwiZXhwIjoxNzY2MTU0ODc1fQ.gaLz75g7bAvqY4lOJ7yV8A1xd5a0BNTByqFlTGIFujg";
 
 export default function LeaveRequestScreen() {
-        // DEMO: Submit leave request with provided payload and token
-        const submitProvidedLeaveRequest = async () => {
-            const token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjIxMThmMDAxLWNiNDMtNDg5ZS1hOTUzLTBlYmM3MWQ3YTg3OCIsImlhdCI6MTc2MzU2Mjg3NSwiZXhwIjoxNzY2MTU0ODc1fQ.gaLz75g7bAvqY4lOJ7yV8A1xd5a0BNTByqFlTGIFujg";
-            setAuthToken(token);
-            const payload = {
-                user_id: "2118f001-cb43-489e-a953-0ebc71d7a878",
-                current_approver_id: "30bbd489-2593-41de-b2ff-1e0319f6ac87",
-                type: "MEDICAL",
-                reason: "Medical appointment",
-                start_date: "2024-01-15",
-                end_date: "2024-01-16",
-                status: "PENDING",
-                approval_history: ["Request initiated by name name"],
-                id: "bbe221e6-7a11-4d7b-8e39-68f79a4b01cb",
-                created_at: "2025-11-20T11:12:19.113Z",
-                updated_at: "2025-11-20T11:12:19.113Z"
-            };
-            try {
-                const res: any = await createLeaveRequest(payload);
-                if (res.data?.status === 'success') {
-                    Alert.alert("Success", "Leave request submitted with provided payload.");
-                    fetchLeaveRequests();
-                } else {
-                    Alert.alert("Error", res.data?.message || "Failed to submit leave request.");
-                }
-            } catch (e: any) {
-                const msg = e.response?.data?.message || e.message || "An error occurred.";
-                Alert.alert("Submission Failed", msg);
-            }
-        };
+    // Removed demo submitProvidedLeaveRequest with hardcoded token. Only dynamic tokens are used now.
     const router = useRouter();
     const { userRole } = useAuth();
+    const { colors, actualTheme } = useTheme();
 
     // Form State
     const [type, setType] = useState('ANNUAL');
@@ -77,21 +49,32 @@ export default function LeaveRequestScreen() {
     const [requests, setRequests] = useState<LeaveRequest[]>([]);
 
     useEffect(() => {
+        if (userRole === 'CEO' || userRole === 'ME_QC') {
+            Alert.alert("Access Denied", "Leave requests are not available for your role.");
+            router.back();
+            return;
+        }
         fetchLeaveRequests();
-    }, []);
+    }, [userRole]);
 
     const fetchLeaveRequests = async () => {
         setLoading(true);
         try {
-            setAuthToken(LEAVE_TOKEN);
-            const res: any = await api.get('/api/attendance/leave');
+            const token = await getToken();
+            console.log('DEBUG: Token used for fetching leave requests:', token);
+            if (!token) {
+                Alert.alert('Not Logged In', 'No authentication token found. Please log in again.');
+                setLoading(false);
+                return;
+            }
+            setAuthToken(token);
+            const res: any = await getMyLeaveRequests();
             const data = res.data?.data || res.data;
             if (Array.isArray(data)) {
                 setRequests(data);
             }
         } catch (e) {
             console.log("Failed to fetch leave requests");
-            // Fallback to sample data for demonstration if empty
             setRequests([
                 {
                     id: "bbe221e6-7a11-4d7b-8e39-68f79a4b01cb",
@@ -121,7 +104,14 @@ export default function LeaveRequestScreen() {
 
         setSubmitting(true);
         try {
-            setAuthToken(LEAVE_TOKEN);
+            const token = await getToken();
+            console.log('DEBUG: Token used for leave request submission:', token);
+            if (!token) {
+                Alert.alert('Not Logged In', 'No authentication token found. Please log in again.');
+                setSubmitting(false);
+                return;
+            }
+            setAuthToken(token);
             const payload = {
                 type,
                 reason: reason.trim(),
@@ -200,33 +190,29 @@ export default function LeaveRequestScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.container}>
-            {/* DEMO: Button to submit provided leave request */}
-            <TouchableOpacity style={{backgroundColor:'#008751',padding:10,borderRadius:6,margin:10,alignItems:'center'}} onPress={submitProvidedLeaveRequest}>
-                <Text style={{color:'#fff',fontWeight:'bold'}}>Submit Provided Leave Request (Demo)</Text>
-            </TouchableOpacity>
-            <View style={styles.header}>
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+            <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-                    <Ionicons name="arrow-back" size={24} color="#333" />
+                    <Ionicons name="arrow-back" size={24} color={colors.text} />
                 </TouchableOpacity>
-                <Text style={styles.headerTitle}>Leave Requests</Text>
+                <Text style={[styles.headerTitle, { color: colors.text }]}>Leave Requests</Text>
                 <View style={{ width: 24 }} />
             </View>
 
             <ScrollView contentContainerStyle={styles.scrollContent}>
                 {/* Form Section */}
-                <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>Request New Leave</Text>
+                <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.border }]}>
+                    <Text style={[styles.sectionTitle, { color: colors.text }]}>Request New Leave</Text>
 
-                    <Text style={styles.label}>Leave Type</Text>
+                    <Text style={[styles.label, { color: colors.textSecondary }]}>Leave Type</Text>
                     <View style={styles.typeGrid}>
                         {leaveTypes.map((item) => (
                             <TouchableOpacity
                                 key={item.value}
-                                style={[styles.typeButton, type === item.value && styles.typeButtonActive]}
+                                style={[styles.typeButton, { backgroundColor: colors.background, borderColor: colors.border }, type === item.value && { backgroundColor: colors.primary, borderColor: colors.primary }]}
                                 onPress={() => setType(item.value)}
                             >
-                                <Text style={[styles.typeButtonText, type === item.value && styles.typeButtonTextActive]}>
+                                <Text style={[styles.typeButtonText, { color: colors.textSecondary }, type === item.value && { color: '#fff' }]}>
                                     {item.label}
                                 </Text>
                             </TouchableOpacity>
@@ -235,29 +221,29 @@ export default function LeaveRequestScreen() {
 
                     <View style={styles.dateRow}>
                         <TouchableOpacity
-                            style={styles.fullDatePickerButton}
+                            style={[styles.fullDatePickerButton, { backgroundColor: colors.background, borderColor: colors.border }]}
                             onPress={() => { setShowCalendar(true); setSelectingEndDate(false); }}
                         >
-                            <Ionicons name="calendar-outline" size={22} color="#008751" />
+                            <Ionicons name="calendar-outline" size={22} color={colors.primary} />
                             <View style={styles.dateLabelContainer}>
-                                <Text style={styles.dateRangeLabel}>Selected Duration</Text>
-                                <Text style={styles.dateRangeText}>
+                                <Text style={[styles.dateRangeLabel, { color: colors.textSecondary }]}>Selected Duration</Text>
+                                <Text style={[styles.dateRangeText, { color: colors.text }]}>
                                     {startDate === endDate ? startDate : `${startDate} to ${endDate}`}
                                 </Text>
                             </View>
-                            <Ionicons name="chevron-forward" size={20} color="#ccc" />
+                            <Ionicons name="chevron-forward" size={20} color={colors.icon} />
                         </TouchableOpacity>
                     </View>
 
                     <Modal visible={showCalendar} transparent animationType="slide">
                         <View style={styles.modalOverlay}>
-                            <View style={styles.calendarContainer}>
-                                <View style={styles.modalHeader}>
-                                    <Text style={styles.modalTitle}>
+                            <View style={[styles.calendarContainer, { backgroundColor: colors.card }]}>
+                                <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
+                                    <Text style={[styles.modalTitle, { color: colors.text }]}>
                                         {selectingEndDate ? "Select End Date" : "Select Start Date"}
                                     </Text>
                                     <TouchableOpacity onPress={() => setShowCalendar(false)}>
-                                        <Ionicons name="close" size={24} color="#333" />
+                                        <Ionicons name="close" size={24} color={colors.text} />
                                     </TouchableOpacity>
                                 </View>
                                 <Calendar
@@ -266,17 +252,27 @@ export default function LeaveRequestScreen() {
                                     markingType={'period'}
                                     markedDates={getMarkedDates()}
                                     theme={{
-                                        selectedDayBackgroundColor: '#008751',
-                                        todayTextColor: '#008751',
-                                        arrowColor: '#008751',
+                                        // @ts-ignore
+                                        calendarBackground: colors.card,
+                                        textSectionTitleColor: colors.textSecondary,
+                                        selectedDayBackgroundColor: colors.primary,
+                                        selectedDayTextColor: '#ffffff',
+                                        todayTextColor: colors.primary,
+                                        dayTextColor: colors.text,
+                                        textDisabledColor: colors.textSecondary,
+                                        dotColor: colors.primary,
+                                        selectedDotColor: '#ffffff',
+                                        arrowColor: colors.primary,
+                                        monthTextColor: colors.text,
+                                        indicatorColor: colors.primary,
                                     }}
                                 />
                                 <View style={styles.calendarFooter}>
-                                    <Text style={styles.calendarHint}>
+                                    <Text style={[styles.calendarHint, { color: colors.textSecondary }]}>
                                         {selectingEndDate ? "Tap end date to finish" : "Tap start date to begin"}
                                     </Text>
                                     <TouchableOpacity
-                                        style={styles.closeCalendarBtn}
+                                        style={[styles.closeCalendarBtn, { backgroundColor: colors.primary }]}
                                         onPress={() => setShowCalendar(false)}
                                     >
                                         <Text style={styles.closeCalendarBtnText}>Confirm Dates</Text>
@@ -286,19 +282,20 @@ export default function LeaveRequestScreen() {
                         </View>
                     </Modal>
 
-                    <Text style={styles.label}>Reason</Text>
+                    <Text style={[styles.label, { color: colors.textSecondary }]}>Reason</Text>
                     <TextInput
-                        style={styles.textArea}
+                        style={[styles.textArea, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
                         placeholder="Please explain the reason for your leave..."
                         multiline
                         numberOfLines={4}
                         value={reason}
                         onChangeText={setReason}
                         textAlignVertical="top"
+                        placeholderTextColor={colors.textSecondary}
                     />
 
                     <TouchableOpacity
-                        style={[styles.submitButton, submitting && styles.disabledButton]}
+                        style={[styles.submitButton, { backgroundColor: colors.primary }, submitting && styles.disabledButton]}
                         onPress={handleSubmit}
                         disabled={submitting}
                     >
@@ -315,24 +312,24 @@ export default function LeaveRequestScreen() {
 
                 {/* History Section */}
                 <View style={styles.historySection}>
-                    <Text style={styles.sectionTitle}>My Requests</Text>
+                    <Text style={[styles.sectionTitle, { color: colors.text }]}>My Requests</Text>
                     {loading ? (
-                        <ActivityIndicator color="#008751" style={{ marginTop: 20 }} />
+                        <ActivityIndicator color={colors.primary} style={{ marginTop: 20 }} />
                     ) : requests.length > 0 ? (
                         requests.map((req) => (
-                            <View key={req.id} style={styles.requestItem}>
+                            <View key={req.id} style={[styles.requestItem, { backgroundColor: colors.card, borderColor: colors.border }]}>
                                 <View style={styles.requestHeader}>
-                                    <Text style={styles.requestType}>{req.type}</Text>
+                                    <Text style={[styles.requestType, { color: colors.text }]}>{req.type}</Text>
                                     <View style={[styles.statusBadge, { backgroundColor: getStatusColor(req.status) + '20' }]}>
                                         <Text style={[styles.statusText, { color: getStatusColor(req.status) }]}>
                                             {req.status}
                                         </Text>
                                     </View>
                                 </View>
-                                <Text style={styles.requestReason} numberOfLines={2}>{req.reason}</Text>
+                                <Text style={[styles.requestReason, { color: colors.textSecondary }]} numberOfLines={2}>{req.reason}</Text>
                                 <View style={styles.requestFooter}>
-                                    <Ionicons name="time-outline" size={14} color="#999" />
-                                    <Text style={styles.requestDates}>
+                                    <Ionicons name="time-outline" size={14} color={colors.textSecondary} />
+                                    <Text style={[styles.requestDates, { color: colors.textSecondary }]}>
                                         {req.start_date} to {req.end_date}
                                     </Text>
                                 </View>
@@ -340,8 +337,8 @@ export default function LeaveRequestScreen() {
                         ))
                     ) : (
                         <View style={styles.emptyContainer}>
-                            <MaterialCommunityIcons name="calendar-blank" size={48} color="#ddd" />
-                            <Text style={styles.emptyText}>No leave requests found</Text>
+                            <MaterialCommunityIcons name="calendar-blank" size={48} color={colors.icon} />
+                            <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No leave requests found</Text>
                         </View>
                     )}
                 </View>

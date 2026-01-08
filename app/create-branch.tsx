@@ -34,7 +34,7 @@ export default function CreateBranchScreen() {
                 fetchBranches();
             } else {
                 Alert.alert("Authentication Required", "Please login to continue.", [
-                    { text: "OK", onPress: () => router.push("/Login") }
+                    { text: "OK", onPress: () => router.push("/(tabs)/Login") }
                 ]);
             }
         };
@@ -64,7 +64,7 @@ export default function CreateBranchScreen() {
             console.error("Failed to fetch branches:", error);
             if (error?.response?.status === 401) {
                 Alert.alert("Session Expired", "Please login again.", [
-                    { text: "OK", onPress: () => router.push("/Login") }
+                    { text: "OK", onPress: () => router.push("/(tabs)/Login") }
                 ]);
             } else if (error?.response?.status === 403) {
                 Alert.alert("Permission Denied", "You do not have permission to view branches.");
@@ -165,7 +165,7 @@ export default function CreateBranchScreen() {
 
             if (error?.response?.status === 401) {
                 Alert.alert("Session Expired", "Please login again.", [
-                    { text: "OK", onPress: () => router.push("/Login") }
+                    { text: "OK", onPress: () => router.push("/(tabs)/Login") }
                 ]);
                 return;
             }

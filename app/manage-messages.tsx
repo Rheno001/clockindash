@@ -2,14 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { sendMessage, getMyMessages, setAuthToken, getAllUsers, getBranches, api } from '@/services/api';
+import { sendMessage, getMyMessages, getInboxMessages, setAuthToken, getAllUsers, getBranches, api } from '@/services/api';
 import { getToken } from '@/services/auth';
+import { useTheme } from '@/contexts/ThemeContext';
 
 // The JWT token provided for this specific messaging session
 const MESSAGE_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjIxMThmMDAxLWNiNDMtNDg5ZS1hOTUzLTBlYmM3MWQ3YTg3OCIsImlhdCI6MTc2MzU2Mjg3NSwiZXhwIjoxNzY2MTU0ODc1fQ.gaLz75g7bAvqY4lOJ7yV8A1xd5a0BNTByqFlTGIFujg";
 
 export default function MessageManagementScreen() {
     const router = useRouter();
+    const { colors, actualTheme } = useTheme();
     const [messages, setMessages] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
     const [sending, setSending] = useState(false);
@@ -48,7 +50,7 @@ export default function MessageManagementScreen() {
 
     const fetchMessages = async () => {
         try {
-            const response = await getMyMessages() as any;
+            const response = await getInboxMessages() as any;
             setMessages(findArray(response));
         } catch (error) {
             console.log("Fetch messages error (expected if 404):", error);
@@ -168,38 +170,39 @@ export default function MessageManagementScreen() {
     return (
         <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={styles.container}
+            style={[styles.container, { backgroundColor: colors.background }]}
         >
-            <View style={styles.header}>
+            <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-                    <Ionicons name="arrow-back" size={24} color="#333" />
-                    <Text style={styles.headerTitle}>Messages</Text>
+                    <Ionicons name="arrow-back" size={24} color={colors.text} />
+                    <Text style={[styles.headerTitle, { color: colors.text }]}>Messages</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.refreshButton} onPress={initializeScreen}>
-                    <Ionicons name="refresh" size={20} color="#008751" />
+                <TouchableOpacity style={[styles.refreshButton, { backgroundColor: colors.background }]} onPress={initializeScreen}>
+                    <Ionicons name="refresh" size={20} color={colors.primary} />
                 </TouchableOpacity>
             </View>
 
             <ScrollView contentContainerStyle={styles.scrollContent}>
                 {/* User Selection Section */}
                 <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>New Message</Text>
-                    <View style={styles.searchContainer}>
-                        <Ionicons name="search" size={20} color="#666" style={styles.searchIcon} />
+                    <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>New Message</Text>
+                    <View style={[styles.searchContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                        <Ionicons name="search" size={20} color={colors.icon} style={styles.searchIcon} />
                         <TextInput
-                            style={styles.searchInput}
+                            style={[styles.searchInput, { color: colors.text }]}
                             placeholder="Find a colleague..."
+                            placeholderTextColor={colors.textSecondary}
                             value={searchQuery}
                             onChangeText={setSearchQuery}
                         />
                     </View>
 
                     {searchQuery.length > 0 && (
-                        <View style={styles.userList}>
+                        <View style={[styles.userList, { backgroundColor: colors.card, borderColor: colors.border }]}>
                             {filteredUsers.slice(0, 5).map(user => (
                                 <TouchableOpacity
                                     key={user.id}
-                                    style={[styles.userItem, selectedUser?.id === user.id && styles.userItemSelected]}
+                                    style={[styles.userItem, { borderBottomColor: colors.border }, selectedUser?.id === user.id && { backgroundColor: colors.background }]}
                                     onPress={() => {
                                         setSelectedUser(user);
                                         setSearchQuery('');
@@ -209,8 +212,8 @@ export default function MessageManagementScreen() {
                                         <Text style={styles.avatarText}>{user.name?.[0]}</Text>
                                     </View>
                                     <View style={{ flex: 1 }}>
-                                        <Text style={styles.userName}>{user.name}</Text>
-                                        <Text style={styles.userRole}>{user.role || 'Staff'} {user.branchName ? `• ${user.branchName}` : ''}</Text>
+                                        <Text style={[styles.userName, { color: colors.text }]}>{user.name}</Text>
+                                        <Text style={[styles.userRole, { color: colors.textSecondary }]}>{user.role || 'Staff'} {user.branchName ? `• ${user.branchName}` : ''}</Text>
                                     </View>
                                 </TouchableOpacity>
                             ))}
@@ -218,12 +221,12 @@ export default function MessageManagementScreen() {
                     )}
 
                     {selectedUser && (
-                        <View style={styles.selectedUserCard}>
-                            <Text style={styles.toLabel}>To:</Text>
+                        <View style={[styles.selectedUserCard, { backgroundColor: colors.card, borderColor: colors.primary }]}>
+                            <Text style={[styles.toLabel, { color: colors.primary }]}>To:</Text>
                             <View style={styles.selectedUserInfo}>
-                                <Text style={styles.selectedUserName}>{selectedUser.name}</Text>
+                                <Text style={[styles.selectedUserName, { color: colors.primary }]}>{selectedUser.name}</Text>
                                 <TouchableOpacity onPress={() => setSelectedUser(null)}>
-                                    <Ionicons name="close-circle" size={20} color="#ef4444" />
+                                    <Ionicons name="close-circle" size={20} color={colors.error} />
                                 </TouchableOpacity>
                             </View>
                         </View>
@@ -231,14 +234,15 @@ export default function MessageManagementScreen() {
 
                     <View style={styles.messageInputContainer}>
                         <TextInput
-                            style={styles.messageInput}
+                            style={[styles.messageInput, { backgroundColor: colors.card, borderColor: colors.border, color: colors.text }]}
                             placeholder="Type your message..."
+                            placeholderTextColor={colors.textSecondary}
                             value={messageContent}
                             onChangeText={setMessageContent}
                             multiline
                         />
                         <TouchableOpacity
-                            style={[styles.sendButton, (!selectedUser || !messageContent.trim() || sending) && styles.sendButtonDisabled]}
+                            style={[styles.sendButton, { backgroundColor: colors.primary }, (!selectedUser || !messageContent.trim() || sending) && styles.sendButtonDisabled]}
                             onPress={handleSendMessage}
                             disabled={!selectedUser || !messageContent.trim() || sending}
                         >
@@ -249,27 +253,27 @@ export default function MessageManagementScreen() {
 
                 {/* Messages List Section */}
                 <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Inbox</Text>
+                    <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Inbox</Text>
                     {loading ? (
-                        <ActivityIndicator size="large" color="#008751" style={{ marginTop: 20 }} />
+                        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20 }} />
                     ) : messages.length > 0 ? (
                         messages.map((msg, index) => (
-                            <View key={msg.id || index} style={styles.messageCard}>
+                            <View key={msg.id || index} style={[styles.messageCard, { backgroundColor: colors.card }]}>
                                 <View style={styles.messageHeader}>
                                     <View>
-                                        <Text style={styles.messageSender}>{msg.sender?.name || 'Unknown User'}</Text>
-                                        {msg.sender?.role && <Text style={styles.senderRole}>{msg.sender.role}</Text>}
+                                        <Text style={[styles.messageSender, { color: colors.text }]}>{msg.sender?.name || 'Unknown User'}</Text>
+                                        {msg.sender?.role && <Text style={[styles.senderRole, { color: colors.primary }]}>{msg.sender.role}</Text>}
                                     </View>
-                                    <Text style={styles.messageTime}>{new Date(msg.created_at).toLocaleDateString()}</Text>
+                                    <Text style={[styles.messageTime, { color: colors.textSecondary }]}>{new Date(msg.created_at).toLocaleDateString()}</Text>
                                 </View>
-                                <Text style={styles.messageContent}>{msg.content}</Text>
-                                {!msg.is_read && <View style={styles.readDot} />}
+                                <Text style={[styles.messageContent, { color: colors.textSecondary }]}>{msg.content}</Text>
+                                {!msg.is_read && <View style={[styles.readDot, { backgroundColor: colors.primary }]} />}
                             </View>
                         ))
                     ) : (
                         <View style={styles.emptyState}>
-                            <Ionicons name="mail-unread-outline" size={60} color="#ccc" />
-                            <Text style={styles.emptyStateText}>No messages yet</Text>
+                            <Ionicons name="mail-unread-outline" size={60} color={colors.icon} />
+                            <Text style={[styles.emptyStateText, { color: colors.textSecondary }]}>No messages yet</Text>
                         </View>
                     )}
                 </View>

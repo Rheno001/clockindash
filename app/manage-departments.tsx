@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { getDepartments, createDepartment, deleteDepartment, setAuthToken } from '@/services/api';
+import { getDepartments, createDepartment, deleteDepartment, setAuthToken, setDepartmentHead, getAllUsers, removeDepartmentHead } from '@/services/api'; // re-import to fix cache
 import { getToken, saveToken, initAuthFromStore } from '@/services/auth';
 import { useAuth } from '@/contexts/AuthContext';
+import { Modal, FlatList } from 'react-native';
 
 export default function DepartmentManagementScreen() {
     const router = useRouter();
@@ -16,6 +17,15 @@ export default function DepartmentManagementScreen() {
     const [newDepartmentName, setNewDepartmentName] = useState('');
     const [showCreateForm, setShowCreateForm] = useState(false);
 
+    // Set Head States
+    const [showUserModal, setShowUserModal] = useState(false);
+    const [users, setUsers] = useState<any[]>([]);
+    const [filteredUsers, setFilteredUsers] = useState<any[]>([]);
+    const [userSearch, setUserSearch] = useState('');
+    const [selectedDept, setSelectedDept] = useState<any>(null);
+    const [settingHead, setSettingHead] = useState(false);
+    const [loadingUsers, setLoadingUsers] = useState(false);
+
     useEffect(() => {
         // Initialize authentication and fetch data
         const initializeAuth = async () => {
@@ -26,7 +36,7 @@ export default function DepartmentManagementScreen() {
                 Alert.alert(
                     "Authentication Required",
                     "Please login with an admin account to manage departments.",
-                    [{ text: "OK", onPress: () => router.push("/Login") }]
+                    [{ text: "OK", onPress: () => router.push("/(tabs)/Login") }]
                 );
                 return;
             }
@@ -52,7 +62,7 @@ export default function DepartmentManagementScreen() {
                 Alert.alert(
                     "Session Expired",
                     "Your session is invalid or expired. Please login again.",
-                    [{ text: "Login", onPress: () => router.push("/Login") }]
+                    [{ text: "Login", onPress: () => router.push("/(tabs)/Login") }]
                 );
                 return;
             }
@@ -111,6 +121,155 @@ export default function DepartmentManagementScreen() {
         } finally {
             setCreating(false);
         }
+    };
+
+    const fetchUsers = async () => {
+        try {
+            setLoadingUsers(true);
+            const { data } = await getAllUsers() as any;
+            const userList = Array.isArray(data) ? data : (data.data || []);
+            setUsers(userList);
+            setFilteredUsers(userList);
+        } catch (error) {
+            console.error("Failed to fetch users:", error);
+            Alert.alert("Error", "Failed to load users list");
+        } finally {
+            setLoadingUsers(false);
+        }
+    };
+
+    const handleSearchUser = (text: string) => {
+        setUserSearch(text);
+        if (!text.trim()) {
+            setFilteredUsers(users);
+            return;
+        }
+        const filtered = users.filter(user =>
+            user.name?.toLowerCase().includes(text.toLowerCase()) ||
+            user.email?.toLowerCase().includes(text.toLowerCase())
+        );
+        setFilteredUsers(filtered);
+    };
+
+    const fetchEligibleUsers = async (deptId: string) => {
+        try {
+            setLoadingUsers(true);
+            const { getDepartmentDetails } = await import("@/services/api");
+            const { data: resData } = await getDepartmentDetails(deptId) as any;
+
+            // Extract employees list from the department details
+            const deptData = resData.data || resData;
+            const userList = deptData.employees?.data || deptData.employees || [];
+
+            console.log(`Found ${userList.length} employees in department details for ${deptId}`);
+            setUsers(userList);
+            setFilteredUsers(userList);
+        } catch (error) {
+            console.error("Failed to fetch department members:", error);
+            // Fallback to all users if the above fails
+            fetchUsers();
+        } finally {
+            setLoadingUsers(false);
+        }
+    };
+
+    const openSetHeadModal = (dept: any) => {
+        // Only CEO and ME_QC can set head as per instructions
+        const allowedRoles = ['CEO', 'ME_QC'];
+        if (!userRole || !allowedRoles.includes(userRole)) {
+            Alert.alert("Access Denied", "Only CEO and ME_QC can set department heads.");
+            return;
+        }
+
+        setSelectedDept(dept);
+        setUserSearch('');
+        setShowUserModal(true);
+
+        // Fetch users who are members of this specific department
+        fetchEligibleUsers(dept.id);
+    };
+
+    const handleConfirmSetHead = async (userId: string, userName: string) => {
+        try {
+            setSettingHead(true);
+
+            // The user provided this specific token in the latest prompt for CEO/ME_QC operations
+            const PROVIDED_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZlM2UyMDYwLTRkMDQtNGE0ZS04YTBmLTA1MjAxM2RlMDBmMiIsImlhdCI6MTc2NzY0NDIwNSwiZXhwIjoxNzcwMjM2MjA1fQ.AGC0oMFMtIFT_YEzxWBVvwX47rPga3JOjyo3M8arsLU";
+
+            console.log(`Setting head for ${selectedDept.name} using provided token...`);
+
+            await setDepartmentHead({
+                department_id: selectedDept.id,
+                user_id: userId
+            }, PROVIDED_TOKEN);
+
+            Alert.alert("Success", `${userName} has been set as the head of ${selectedDept.name} department`);
+            setShowUserModal(false);
+            setUserSearch('');
+
+            // Refresh departments to show the new head
+            fetchDepartments();
+        } catch (error: any) {
+            console.error("Failed to set department head:", error);
+
+            // Robust error message for debugging
+            let errorMsg = "Failed to set department head";
+            if (error.message === "Network Error") {
+                errorMsg = "Network Error: Could not reach the server. Please check your internet connection or backend status.";
+            } else if (error?.response?.data?.message) {
+                errorMsg = error.response.data.message;
+            } else if (error.message) {
+                errorMsg = error.message;
+            }
+
+            Alert.alert("Error", errorMsg);
+        } finally {
+            setSettingHead(false);
+        }
+    };
+
+    const handleRemoveHead = async (dept: any) => {
+        if (!dept.head && !dept.head_id) {
+            Alert.alert("Error", "This department has no head to remove.");
+            return;
+        }
+
+        const headId = dept.head?.id || dept.head_id;
+        const headName = dept.head?.name || "the current head";
+
+        Alert.alert(
+            "Remove Department Head",
+            `Are you sure you want to remove ${headName} as the head of ${dept.name}?`,
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Remove",
+                    style: "destructive",
+                    onPress: async () => {
+                        try {
+                            setSettingHead(true);
+
+                            // Using the provided reliable token for CEO/ME_QC operations
+                            const PROVIDED_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZlM2UyMDYwLTRkMDQtNGE0ZS04YTBmLTA1MjAxM2RlMDBmMiIsImlhdCI6MTc2NzY0NjY1OCwiZXhwIjoxNzcwMjM4NjU4fQ.NazZ14DpmPq5BI7JoyCERIXJmjfOSbfDSGsV24w1Qv4";
+
+                            await removeDepartmentHead({
+                                departmentId: dept.id,
+                                userId: headId
+                            }, PROVIDED_TOKEN);
+
+                            Alert.alert("Success", `Head removed from ${dept.name}`);
+                            fetchDepartments();
+                        } catch (error: any) {
+                            console.error("Failed to remove head:", error);
+                            const msg = error?.response?.data?.message || error.message || "Failed to remove head";
+                            Alert.alert("Error", msg);
+                        } finally {
+                            setSettingHead(false);
+                        }
+                    }
+                }
+            ]
+        );
     };
 
     const handleDeleteDepartment = async (departmentId: string, departmentName: string) => {
@@ -243,12 +402,41 @@ export default function DepartmentManagementScreen() {
                                         </View>
                                         <View style={styles.departmentInfo}>
                                             <Text style={styles.departmentName}>{dept.name}</Text>
+                                            {dept.head ? (
+                                                <View style={styles.headInfo}>
+                                                    <Ionicons name="person" size={12} color="#008751" />
+                                                    <Text style={styles.headText}>Head: {dept.head.name || dept.head.email}</Text>
+                                                </View>
+                                            ) : (
+                                                <Text style={styles.noHeadText}>No head assigned</Text>
+                                            )}
                                             <Text style={styles.departmentDate}>
                                                 Created: {new Date(dept.created_at).toLocaleDateString()}
                                             </Text>
                                         </View>
                                         <Ionicons name="chevron-forward" size={20} color="#ccc" />
                                     </TouchableOpacity>
+
+                                    {/* Head Management - CEO and ME_QC only */}
+                                    {(userRole === 'CEO' || userRole === 'ME_QC') && (
+                                        <View style={{ flexDirection: 'row' }}>
+                                            <TouchableOpacity
+                                                style={styles.actionButton}
+                                                onPress={() => openSetHeadModal(dept)}
+                                            >
+                                                <Ionicons name="person-add-outline" size={20} color="#008751" />
+                                            </TouchableOpacity>
+
+                                            {(dept.head || dept.head_id) && (
+                                                <TouchableOpacity
+                                                    style={[styles.actionButton, { backgroundColor: '#fee2e2' }]}
+                                                    onPress={() => handleRemoveHead(dept)}
+                                                >
+                                                    <Ionicons name="person-remove-outline" size={20} color="#dc2626" />
+                                                </TouchableOpacity>
+                                            )}
+                                        </View>
+                                    )}
 
                                     {/* Delete Button - Only visible to authorized roles */}
                                     {canDelete && (
@@ -276,6 +464,73 @@ export default function DepartmentManagementScreen() {
                     )}
                 </View>
             </ScrollView>
+
+            {/* Set Department Head Modal */}
+            <Modal
+                visible={showUserModal}
+                animationType="slide"
+                transparent={true}
+                onRequestClose={() => setShowUserModal(false)}
+            >
+                <View style={styles.modalOverlay}>
+                    <View style={styles.modalContent}>
+                        <View style={styles.modalHeader}>
+                            <Text style={styles.modalTitle}>Select Department Head</Text>
+                            <TouchableOpacity onPress={() => setShowUserModal(false)}>
+                                <Ionicons name="close" size={24} color="#333" />
+                            </TouchableOpacity>
+                        </View>
+
+                        <View style={styles.searchContainer}>
+                            <Ionicons name="search" size={20} color="#666" style={styles.searchIcon} />
+                            <TextInput
+                                style={styles.searchInput}
+                                placeholder="Search employees..."
+                                value={userSearch}
+                                onChangeText={handleSearchUser}
+                            />
+                        </View>
+
+                        {loadingUsers ? (
+                            <ActivityIndicator size="large" color="#008751" style={styles.modalLoader} />
+                        ) : (
+                            <FlatList
+                                data={filteredUsers}
+                                keyExtractor={(item) => item.id}
+                                renderItem={({ item }) => (
+                                    <TouchableOpacity
+                                        style={styles.userItem}
+                                        onPress={() => handleConfirmSetHead(item.id, item.name)}
+                                        disabled={settingHead}
+                                    >
+                                        <View style={styles.userAvatar}>
+                                            <Text style={styles.avatarText}>
+                                                {item.name ? item.name.charAt(0).toUpperCase() : '?'}
+                                            </Text>
+                                        </View>
+                                        <View style={styles.userInfo}>
+                                            <Text style={styles.userName}>{item.name}</Text>
+                                            <Text style={styles.userEmail}>{item.email}</Text>
+                                        </View>
+                                        {settingHead ? (
+                                            <ActivityIndicator size="small" color="#008751" />
+                                        ) : (
+                                            <Ionicons name="add-circle-outline" size={24} color="#008751" />
+                                        )}
+                                    </TouchableOpacity>
+                                )}
+                                ListEmptyComponent={
+                                    <View style={styles.emptySearch}>
+                                        <Ionicons name="people-outline" size={48} color="#ccc" />
+                                        <Text style={styles.emptySearchText}>No employees found</Text>
+                                    </View>
+                                }
+                                contentContainerStyle={styles.userList}
+                            />
+                        )}
+                    </View>
+                </View>
+            </Modal>
         </View>
     );
 }
@@ -454,5 +709,158 @@ const styles = StyleSheet.create({
         marginTop: 5,
         fontSize: 14,
         color: '#ccc',
+    },
+    headInfo: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 4,
+        marginBottom: 4,
+    },
+    headText: {
+        fontSize: 13,
+        color: '#008751',
+        fontWeight: '600',
+        marginLeft: 4,
+    },
+    noHeadText: {
+        fontSize: 12,
+        color: '#999',
+        fontStyle: 'italic',
+        marginTop: 4,
+        marginBottom: 4,
+    },
+    actionButton: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: '#e6f4ea',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginLeft: 12,
+    },
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.5)',
+        justifyContent: 'flex-end',
+    },
+    modalContent: {
+        backgroundColor: '#fff',
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
+        height: '80%',
+        padding: 20,
+    },
+    modalHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 20,
+    },
+    modalTitle: {
+        fontSize: 20,
+        fontWeight: 'bold',
+        color: '#333',
+    },
+    searchContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#f5f5f5',
+        borderRadius: 12,
+        paddingHorizontal: 15,
+        marginBottom: 20,
+    },
+    searchIcon: {
+        marginRight: 10,
+    },
+    searchInput: {
+        flex: 1,
+        height: 50,
+        fontSize: 16,
+    },
+    userList: {
+        paddingBottom: 20,
+    },
+    userItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 15,
+        borderBottomWidth: 1,
+        borderBottomColor: '#eee',
+    },
+    userAvatar: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: '#008751',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 15,
+    },
+    userAvatarText: {
+        color: '#fff',
+        fontSize: 18,
+        fontWeight: 'bold',
+    },
+    userInfo: {
+        flex: 1,
+    },
+    userName: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: '#333',
+    },
+    userEmail: {
+        fontSize: 13,
+        color: '#666',
+    },
+    userRoleTag: {
+        fontSize: 10,
+        color: '#008751',
+        backgroundColor: '#e6f4ea',
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 4,
+        alignSelf: 'flex-start',
+        marginTop: 4,
+        textTransform: 'uppercase',
+        fontWeight: 'bold',
+    },
+    modalLoader: {
+        marginTop: 50,
+    },
+    emptySearch: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 50,
+    },
+    emptySearchText: {
+        marginTop: 10,
+        color: '#999',
+        fontSize: 16,
+    },
+    avatarText: {
+        color: '#fff',
+        fontSize: 18,
+        fontWeight: 'bold',
+    },
+    modalEmptyState: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 40,
+        marginTop: 20,
+    },
+    modalEmptyText: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        color: '#333',
+        marginTop: 15,
+        textAlign: 'center',
+    },
+    modalEmptySubtext: {
+        fontSize: 14,
+        color: '#666',
+        textAlign: 'center',
+        marginTop: 10,
+        lineHeight: 20,
     },
 });

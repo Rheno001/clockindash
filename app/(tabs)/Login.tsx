@@ -5,10 +5,12 @@ import { useRouter } from "expo-router";
 import { login, register } from "@/services/api";
 import { saveToken, saveUserRole, saveUserId } from "@/services/auth";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTheme } from "@/contexts/ThemeContext";
 
 export default function LoginScreen() {
   const router = useRouter();
   const { login: authLogin } = useAuth();
+  const { colors } = useTheme();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [secure, setSecure] = useState(true);
@@ -51,7 +53,7 @@ export default function LoginScreen() {
       authLogin();
 
       // Auto-navigate to Dashboard
-      router.push("/Dashboard");
+      router.push("/(tabs)/Dashboard");
 
       // Show welcome message after navigation
       setTimeout(() => {
@@ -71,7 +73,7 @@ export default function LoginScreen() {
           [
             {
               text: "Register Manually",
-              onPress: () => router.push(`/Registration?email=${encodeURIComponent(email)}`),
+              onPress: () => router.push(`/(tabs)/Registration?email=${encodeURIComponent(email)}`),
             },
             {
               text: "Quick Register",
@@ -113,7 +115,7 @@ export default function LoginScreen() {
       authLogin();
 
       // Auto-navigate to Dashboard
-      router.push("/Dashboard");
+      router.push("/(tabs)/Dashboard");
 
       // Show success message
       setTimeout(() => {
@@ -130,7 +132,7 @@ export default function LoginScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.logoBox}>
         <Image
           source={require("../../assets/images/URNI.png")}
@@ -138,26 +140,26 @@ export default function LoginScreen() {
           resizeMode="contain"
         />
       </View>
-      <Text style={styles.subtitle}>Login to continue</Text>
+      <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Login to continue</Text>
 
-      <View style={styles.inputContainer}>
-        <Ionicons name="mail-outline" size={20} color="#555" />
+      <View style={[styles.inputContainer, { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }]}>
+        <Ionicons name="mail-outline" size={20} color={colors.icon} />
         <TextInput
-          style={styles.input}
+          style={[styles.input, { color: colors.text }]}
           placeholder="Email"
-          placeholderTextColor="#999"
+          placeholderTextColor={colors.textSecondary}
           keyboardType="email-address"
           value={email}
           onChangeText={setEmail}
         />
       </View>
 
-      <View style={styles.inputContainer}>
-        <Ionicons name="lock-closed-outline" size={20} color="#555" />
+      <View style={[styles.inputContainer, { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }]}>
+        <Ionicons name="lock-closed-outline" size={20} color={colors.icon} />
         <TextInput
-          style={styles.input}
+          style={[styles.input, { color: colors.text }]}
           placeholder="Password"
-          placeholderTextColor="#999"
+          placeholderTextColor={colors.textSecondary}
           secureTextEntry={secure}
           value={password}
           onChangeText={setPassword}
@@ -166,7 +168,7 @@ export default function LoginScreen() {
           <Ionicons
             name={secure ? "eye-off-outline" : "eye-outline"}
             size={20}
-            color="#555"
+            color={colors.icon}
           />
         </TouchableOpacity>
       </View>
@@ -187,7 +189,7 @@ export default function LoginScreen() {
         <Text style={styles.forgotPassword}>Forgot Password?</Text>
       </TouchableOpacity>
 
-      <TouchableOpacity onPress={() => router.push("/Registration")}>
+      <TouchableOpacity onPress={() => router.push("/(tabs)/Registration")}>
 
       </TouchableOpacity>
     </View>

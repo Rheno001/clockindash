@@ -18,13 +18,15 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { register, getBranches, getDepartments } from "@/services/api";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTheme } from "@/contexts/ThemeContext";
 import { useRouter } from "expo-router";
 
 // Role options
-const ROLES = ['CEO', 'ME_QC', 'ADMIN', 'GENERAL_STAFF'];
+const ROLES = ['GENERAL_STAFF', 'DEPARTMENT_HEAD', 'ADMIN', 'ME_QC', 'CEO'];
 
 const RegistrationScreen = () => {
   const { isAuthenticated, userRole, isLoading } = useAuth();
+  const { colors } = useTheme();
   const router = useRouter();
 
   // State variables
@@ -140,17 +142,31 @@ const RegistrationScreen = () => {
     // Format date as YYYY-MM-DD
     const formattedDob = `${dobYear}-${dobMonth}-${dobDay}`;
 
+    // Prepare payload
+    let deptId = selectedDepartment?.id;
+    let deptName = selectedDepartment?.name || department;
+
+    // If no ID but name matches an existing department, use that ID
+    if (!deptId && deptName) {
+      const match = departments.find(d => d.name.toLowerCase() === deptName.toLowerCase());
+      if (match) deptId = match.id;
+    }
+
     try {
-      const payload = {
+      const payload: any = {
         name,
         email,
         role,
         phone,
         dob: formattedDob,
-        department: selectedDepartment ? selectedDepartment.name : department,
         password,
         branch_id: selectedBranch.id
       };
+
+      if (deptId) payload.department_id = deptId;
+      if (deptName) payload.department = deptName;
+
+      console.log("Registering with payload:", JSON.stringify(payload));
 
       const { data } = (await register(payload)) as any;
       const message = data?.message || "Registered successfully";
@@ -214,7 +230,7 @@ const RegistrationScreen = () => {
           </Text>
           <TouchableOpacity
             style={styles.backButton}
-            onPress={() => router.push(isAuthenticated ? "/Dashboard" : "/(tabs)/Login")}
+            onPress={() => router.push(isAuthenticated ? "/(tabs)/Dashboard" : "/(tabs)/Login")}
           >
             <Ionicons name="arrow-back" size={20} color="#fff" style={{ marginRight: 8 }} />
             <Text style={styles.backButtonText}>
@@ -228,7 +244,7 @@ const RegistrationScreen = () => {
 
   // Show registration form if user has access
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
       <StatusBar barStyle="light-content" backgroundColor="#008751" />
 
       <KeyboardAvoidingView
@@ -251,29 +267,29 @@ const RegistrationScreen = () => {
 
           <View style={styles.formContainer}>
             {/* Personal Info Section */}
-            <Text style={styles.sectionTitle}>Personal Information</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Personal Information</Text>
 
-            <View style={styles.inputGroup}>
-              <View style={styles.inputIconContainer}>
+            <View style={[styles.inputGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <View style={[styles.inputIconContainer, { borderRightColor: colors.border }]}>
                 <Ionicons name="person-outline" size={20} color="#008751" />
               </View>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { color: colors.text }]}
                 placeholder="Full Name"
-                placeholderTextColor="#999"
+                placeholderTextColor={colors.textSecondary}
                 value={name}
                 onChangeText={setName}
               />
             </View>
 
-            <View style={styles.inputGroup}>
-              <View style={styles.inputIconContainer}>
+            <View style={[styles.inputGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <View style={[styles.inputIconContainer, { borderRightColor: colors.border }]}>
                 <Ionicons name="mail-outline" size={20} color="#008751" />
               </View>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { color: colors.text }]}
                 placeholder="Email Address"
-                placeholderTextColor="#999"
+                placeholderTextColor={colors.textSecondary}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 value={email}
@@ -281,14 +297,14 @@ const RegistrationScreen = () => {
               />
             </View>
 
-            <View style={styles.inputGroup}>
-              <View style={styles.inputIconContainer}>
+            <View style={[styles.inputGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <View style={[styles.inputIconContainer, { borderRightColor: colors.border }]}>
                 <Ionicons name="call-outline" size={20} color="#008751" />
               </View>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { color: colors.text }]}
                 placeholder="Phone Number (+234...)"
-                placeholderTextColor="#999"
+                placeholderTextColor={colors.textSecondary}
                 keyboardType="phone-pad"
                 value={phone}
                 onChangeText={setPhone}
@@ -299,16 +315,15 @@ const RegistrationScreen = () => {
             <View style={styles.datePickerContainer}>
               <Text style={styles.pickerLabel}>Date of Birth *</Text>
               <View style={styles.datePickerRow}>
-                {/* Day Picker */}
                 <View style={styles.datePickerColumn}>
                   <TouchableOpacity
-                    style={styles.datePickerButton}
+                    style={[styles.datePickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
                     onPress={() => setShowDayPicker(!showDayPicker)}
                   >
-                    <Text style={[styles.datePickerButtonText, !dobDay && { color: '#999' }]}>
+                    <Text style={[styles.datePickerButtonText, !dobDay && { color: colors.textSecondary }, dobDay && { color: colors.text }]}>
                       {dobDay || "Day"}
                     </Text>
-                    <Ionicons name={showDayPicker ? "chevron-up" : "chevron-down"} size={16} color="#666" />
+                    <Ionicons name={showDayPicker ? "chevron-up" : "chevron-down"} size={16} color={colors.icon} />
                   </TouchableOpacity>
                   {showDayPicker && (
                     <ScrollView style={styles.dateDropdownList} nestedScrollEnabled={true}>
@@ -331,13 +346,13 @@ const RegistrationScreen = () => {
                 {/* Month Picker */}
                 <View style={styles.datePickerColumn}>
                   <TouchableOpacity
-                    style={styles.datePickerButton}
+                    style={[styles.datePickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
                     onPress={() => setShowMonthPicker(!showMonthPicker)}
                   >
-                    <Text style={[styles.datePickerButtonText, !dobMonth && { color: '#999' }]}>
+                    <Text style={[styles.datePickerButtonText, !dobMonth && { color: colors.textSecondary }, dobMonth && { color: colors.text }]}>
                       {months.find(m => m.value === dobMonth)?.label || "Month"}
                     </Text>
-                    <Ionicons name={showMonthPicker ? "chevron-up" : "chevron-down"} size={16} color="#666" />
+                    <Ionicons name={showMonthPicker ? "chevron-up" : "chevron-down"} size={16} color={colors.icon} />
                   </TouchableOpacity>
                   {showMonthPicker && (
                     <ScrollView style={styles.dateDropdownList} nestedScrollEnabled={true}>
@@ -360,13 +375,13 @@ const RegistrationScreen = () => {
                 {/* Year Picker */}
                 <View style={styles.datePickerColumn}>
                   <TouchableOpacity
-                    style={styles.datePickerButton}
+                    style={[styles.datePickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
                     onPress={() => setShowYearPicker(!showYearPicker)}
                   >
-                    <Text style={[styles.datePickerButtonText, !dobYear && { color: '#999' }]}>
+                    <Text style={[styles.datePickerButtonText, !dobYear && { color: colors.textSecondary }, dobYear && { color: colors.text }]}>
                       {dobYear || "Year"}
                     </Text>
-                    <Ionicons name={showYearPicker ? "chevron-up" : "chevron-down"} size={16} color="#666" />
+                    <Ionicons name={showYearPicker ? "chevron-up" : "chevron-down"} size={16} color={colors.icon} />
                   </TouchableOpacity>
                   {showYearPicker && (
                     <ScrollView style={styles.dateDropdownList} nestedScrollEnabled={true}>
@@ -389,22 +404,22 @@ const RegistrationScreen = () => {
             </View>
 
             {/* Organization Info Section */}
-            <Text style={styles.sectionTitle}>Organization Details</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Organization Details</Text>
 
             {/* Branch Picker */}
             <View style={styles.pickerContainer}>
-              <Text style={styles.pickerLabel}>Branch *</Text>
+              <Text style={[styles.pickerLabel, { color: colors.text }]}>Branch *</Text>
               <TouchableOpacity
-                style={styles.pickerButton}
+                style={[styles.pickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
                 onPress={() => setShowBranchPicker(!showBranchPicker)}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <Ionicons name="business-outline" size={20} color="#008751" style={{ marginRight: 10 }} />
-                  <Text style={[styles.pickerButtonText, !selectedBranch && { color: '#999' }]}>
+                  <Text style={[styles.pickerButtonText, !selectedBranch && { color: colors.textSecondary }, selectedBranch && { color: colors.text }]}>
                     {selectedBranch ? selectedBranch.name : "Select Branch"}
                   </Text>
                 </View>
-                <Ionicons name={showBranchPicker ? "chevron-up" : "chevron-down"} size={20} color="#666" />
+                <Ionicons name={showBranchPicker ? "chevron-up" : "chevron-down"} size={20} color={colors.icon} />
               </TouchableOpacity>
 
               {showBranchPicker && (
@@ -434,18 +449,18 @@ const RegistrationScreen = () => {
 
             {/* Department Picker */}
             <View style={styles.pickerContainer}>
-              <Text style={styles.pickerLabel}>Department</Text>
+              <Text style={[styles.pickerLabel, { color: colors.text }]}>Department</Text>
               <TouchableOpacity
-                style={styles.pickerButton}
+                style={[styles.pickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
                 onPress={() => setShowDepartmentPicker(!showDepartmentPicker)}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <Ionicons name="people-outline" size={20} color="#008751" style={{ marginRight: 10 }} />
-                  <Text style={[styles.pickerButtonText, !selectedDepartment && { color: '#999' }]}>
+                  <Text style={[styles.pickerButtonText, !selectedDepartment && { color: colors.textSecondary }, selectedDepartment && { color: colors.text }]}>
                     {selectedDepartment ? selectedDepartment.name : "Select Department"}
                   </Text>
                 </View>
-                <Ionicons name={showDepartmentPicker ? "chevron-up" : "chevron-down"} size={20} color="#666" />
+                <Ionicons name={showDepartmentPicker ? "chevron-up" : "chevron-down"} size={20} color={colors.icon} />
               </TouchableOpacity>
 
               {showDepartmentPicker && (
@@ -476,9 +491,9 @@ const RegistrationScreen = () => {
 
               {!selectedDepartment && (
                 <TextInput
-                  style={[styles.input, { marginTop: 10, paddingLeft: 15 }]}
+                  style={[styles.input, { marginTop: 10, paddingLeft: 15, backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, color: colors.text, borderRadius: 12 }]}
                   placeholder="Or type department manually"
-                  placeholderTextColor="#999"
+                  placeholderTextColor={colors.textSecondary}
                   value={department}
                   onChangeText={setDepartment}
                 />
@@ -487,18 +502,18 @@ const RegistrationScreen = () => {
 
             {/* Role Picker */}
             <View style={styles.pickerContainer}>
-              <Text style={styles.pickerLabel}>Role / Position</Text>
+              <Text style={[styles.pickerLabel, { color: colors.text }]}>Role / Position</Text>
               <TouchableOpacity
-                style={styles.pickerButton}
+                style={[styles.pickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
                 onPress={() => setShowRolePicker(!showRolePicker)}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <Ionicons name="id-card-outline" size={20} color="#008751" style={{ marginRight: 10 }} />
-                  <Text style={[styles.pickerButtonText, !role && { color: '#999' }]}>
+                  <Text style={[styles.pickerButtonText, !role && { color: colors.textSecondary }, role && { color: colors.text }]}>
                     {role || "Select Role"}
                   </Text>
                 </View>
-                <Ionicons name={showRolePicker ? "chevron-up" : "chevron-down"} size={20} color="#666" />
+                <Ionicons name={showRolePicker ? "chevron-up" : "chevron-down"} size={20} color={colors.icon} />
               </TouchableOpacity>
 
               {showRolePicker && (
@@ -520,15 +535,15 @@ const RegistrationScreen = () => {
             </View>
 
             {/* Password Section */}
-            <Text style={styles.sectionTitle}>Security</Text>
-            <View style={styles.inputGroup}>
-              <View style={styles.inputIconContainer}>
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Security</Text>
+            <View style={[styles.inputGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <View style={[styles.inputIconContainer, { borderRightColor: colors.border }]}>
                 <Ionicons name="lock-closed-outline" size={20} color="#008751" />
               </View>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { color: colors.text }]}
                 placeholder="Create Password"
-                placeholderTextColor="#999"
+                placeholderTextColor={colors.textSecondary}
                 secureTextEntry
                 value={password}
                 onChangeText={setPassword}
@@ -542,7 +557,7 @@ const RegistrationScreen = () => {
             </TouchableOpacity>
 
             <View style={styles.footer}>
-              <Text style={styles.footerText}>
+              <Text style={[styles.footerText, { color: colors.textSecondary }]}>
                 By registering, you agree to our Terms & Conditions
               </Text>
             </View>

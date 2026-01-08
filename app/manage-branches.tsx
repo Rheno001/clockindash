@@ -15,6 +15,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { getBranches, getBranchEmployees, setAuthToken } from '@/services/api';
 import { getToken } from '@/services/auth';
+import { useTheme } from '@/contexts/ThemeContext';
 
 interface Employee {
     id: string;
@@ -42,6 +43,7 @@ interface Branch {
 
 export default function BranchesScreen() {
     const router = useRouter();
+    const { colors, actualTheme } = useTheme();
     const [branches, setBranches] = useState<Branch[]>([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -192,17 +194,17 @@ export default function BranchesScreen() {
 
     if (loading && !refreshing) {
         return (
-            <SafeAreaView style={styles.container}>
-                <StatusBar barStyle="dark-content" backgroundColor="#fff" />
-                <View style={styles.header}>
+            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+                <StatusBar barStyle={actualTheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={colors.card} />
+                <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                     <TouchableOpacity style={styles.headerBack} onPress={() => router.back()}>
-                        <Ionicons name="arrow-back" size={24} color="#333" />
-                        <Text style={styles.headerTitle}>All Branches</Text>
+                        <Ionicons name="arrow-back" size={24} color={colors.text} />
+                        <Text style={[styles.headerTitle, { color: colors.text }]}>All Branches</Text>
                     </TouchableOpacity>
                 </View>
                 <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color="#008751" />
-                    <Text style={styles.loadingText}>Loading branches...</Text>
+                    <ActivityIndicator size="large" color={colors.primary} />
+                    <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Loading branches...</Text>
                 </View>
             </SafeAreaView>
         );
@@ -210,18 +212,18 @@ export default function BranchesScreen() {
 
     if (error && branches.length === 0) {
         return (
-            <SafeAreaView style={styles.container}>
-                <StatusBar barStyle="dark-content" backgroundColor="#fff" />
-                <View style={styles.header}>
+            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+                <StatusBar barStyle={actualTheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={colors.card} />
+                <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                     <TouchableOpacity style={styles.headerBack} onPress={() => router.back()}>
-                        <Ionicons name="arrow-back" size={24} color="#333" />
-                        <Text style={styles.headerTitle}>All Branches</Text>
+                        <Ionicons name="arrow-back" size={24} color={colors.text} />
+                        <Text style={[styles.headerTitle, { color: colors.text }]}>All Branches</Text>
                     </TouchableOpacity>
                 </View>
                 <View style={styles.errorContainer}>
-                    <Ionicons name="alert-circle" size={60} color="#ef4444" />
-                    <Text style={styles.errorText}>{error}</Text>
-                    <TouchableOpacity style={styles.retryButton} onPress={loadBranches}>
+                    <Ionicons name="alert-circle" size={60} color={colors.error} />
+                    <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
+                    <TouchableOpacity style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={loadBranches}>
                         <Text style={styles.retryButtonText}>Retry</Text>
                     </TouchableOpacity>
                 </View>
@@ -230,51 +232,51 @@ export default function BranchesScreen() {
     }
 
     return (
-        <SafeAreaView style={styles.container}>
-            <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+            <StatusBar barStyle={actualTheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={colors.card} />
 
-            <View style={styles.header}>
+            <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <TouchableOpacity style={styles.headerBack} onPress={() => router.back()}>
-                    <Ionicons name="arrow-back" size={24} color="#333" />
-                    <Text style={styles.headerTitle}>All Branches</Text>
+                    <Ionicons name="arrow-back" size={24} color={colors.text} />
+                    <Text style={[styles.headerTitle, { color: colors.text }]}>All Branches</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={handleRefresh}>
-                    <Ionicons name="refresh" size={24} color="#333" />
+                    <Ionicons name="refresh" size={24} color={colors.text} />
                 </TouchableOpacity>
             </View>
 
             <ScrollView
                 contentContainerStyle={styles.scrollContent}
                 refreshControl={
-                    <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={["#008751"]} />
+                    <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[colors.primary]} tintColor={colors.primary} />
                 }
             >
                 {/* Summary Card */}
-                <View style={styles.summaryCard}>
+                <View style={[styles.summaryCard, { backgroundColor: colors.card, shadowColor: colors.border }]}>
                     <View style={styles.summaryRow}>
                         <View style={styles.summaryItem}>
-                            <Ionicons name="business" size={32} color="#008751" />
-                            <Text style={styles.summaryValue}>{branches.length}</Text>
-                            <Text style={styles.summaryLabel}>Total Branches</Text>
+                            <Ionicons name="business" size={32} color={colors.primary} />
+                            <Text style={[styles.summaryValue, { color: colors.primary }]}>{branches.length}</Text>
+                            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Total Branches</Text>
                         </View>
-                        <View style={styles.summaryDivider} />
+                        <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
                         <View style={styles.summaryItem}>
-                            <Ionicons name="people" size={32} color="#008751" />
-                            <Text style={styles.summaryValue}>{getTotalEmployees()}</Text>
-                            <Text style={styles.summaryLabel}>Total Employees</Text>
+                            <Ionicons name="people" size={32} color={colors.primary} />
+                            <Text style={[styles.summaryValue, { color: colors.primary }]}>{getTotalEmployees()}</Text>
+                            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Total Employees</Text>
                         </View>
                     </View>
                 </View>
 
                 {/* Branches List */}
                 <View style={styles.branchesSection}>
-                    <Text style={styles.sectionTitle}>Branches</Text>
+                    <Text style={[styles.sectionTitle, { color: colors.text }]}>Branches</Text>
 
                     {branches.length === 0 ? (
-                        <View style={styles.emptyState}>
-                            <Ionicons name="business-outline" size={64} color="#ccc" />
-                            <Text style={styles.emptyStateText}>No branches found</Text>
-                            <Text style={styles.emptyStateSubtext}>
+                        <View style={[styles.emptyState, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                            <Ionicons name="business-outline" size={64} color={colors.icon} />
+                            <Text style={[styles.emptyStateText, { color: colors.textSecondary }]}>No branches found</Text>
+                            <Text style={[styles.emptyStateSubtext, { color: colors.textSecondary }]}>
                                 There are no branches registered in the system yet.
                             </Text>
                         </View>
@@ -286,58 +288,58 @@ export default function BranchesScreen() {
                             return (
                                 <TouchableOpacity
                                     key={branch.id}
-                                    style={styles.branchCard}
+                                    style={[styles.branchCard, { backgroundColor: colors.card, shadowColor: colors.border }]}
                                     onPress={() => handleBranchPress(branch)}
                                 >
                                     <View style={styles.branchHeader}>
-                                        <View style={styles.branchIcon}>
-                                            <Ionicons name="business" size={24} color="#008751" />
+                                        <View style={[styles.branchIcon, { backgroundColor: colors.primaryBackground }]}>
+                                            <Ionicons name="business" size={24} color={colors.primary} />
                                         </View>
                                         <View style={styles.branchInfo}>
-                                            <Text style={styles.branchName}>{branch.name}</Text>
+                                            <Text style={[styles.branchName, { color: colors.text }]}>{branch.name}</Text>
                                             <View style={styles.locationRow}>
-                                                <Ionicons name="location-outline" size={14} color="#666" />
-                                                <Text style={styles.branchLocation}>
+                                                <Ionicons name="location-outline" size={14} color={colors.textSecondary} />
+                                                <Text style={[styles.branchLocation, { color: colors.textSecondary }]}>
                                                     {branch.address}, {branch.location_city}
                                                 </Text>
                                             </View>
                                         </View>
-                                        <Ionicons name="chevron-forward" size={20} color="#999" />
+                                        <Ionicons name="chevron-forward" size={20} color={colors.icon} />
                                     </View>
 
                                     {/* Employee Count */}
                                     <View style={styles.employeeStats}>
-                                        <View style={styles.statBadge}>
-                                            <Ionicons name="people" size={16} color="#008751" />
-                                            <Text style={styles.statText}>
+                                        <View style={[styles.statBadge, { backgroundColor: colors.background }]}>
+                                            <Ionicons name="people" size={16} color={colors.primary} />
+                                            <Text style={[styles.statText, { color: colors.textSecondary }]}>
                                                 {employeeCount} {employeeCount === 1 ? 'Employee' : 'Employees'}
                                             </Text>
                                         </View>
-                                        <View style={styles.statBadge}>
-                                            <Ionicons name="navigate" size={16} color="#666" />
-                                            <Text style={styles.statText}>{branch.radius_meters}m radius</Text>
+                                        <View style={[styles.statBadge, { backgroundColor: colors.background }]}>
+                                            <Ionicons name="navigate" size={16} color={colors.textSecondary} />
+                                            <Text style={[styles.statText, { color: colors.textSecondary }]}>{branch.radius_meters}m radius</Text>
                                         </View>
                                     </View>
 
                                     {/* Employees List Preview */}
                                     {employees.length > 0 && (
-                                        <View style={styles.employeesPreview}>
-                                            <Text style={styles.employeesPreviewTitle}>Assigned Employees:</Text>
+                                        <View style={[styles.employeesPreview, { borderTopColor: colors.border }]}>
+                                            <Text style={[styles.employeesPreviewTitle, { color: colors.textSecondary }]}>Assigned Employees:</Text>
                                             {employees.slice(0, 3).map((employee, index) => (
                                                 <View key={employee.id || index} style={styles.employeePreviewItem}>
-                                                    <View style={styles.employeeAvatar}>
-                                                        <Text style={styles.employeeAvatarText}>
+                                                    <View style={[styles.employeeAvatar, { backgroundColor: colors.primaryBackground }]}>
+                                                        <Text style={[styles.employeeAvatarText, { color: colors.primary }]}>
                                                             {employee.name?.charAt(0).toUpperCase() || 'U'}
                                                         </Text>
                                                     </View>
                                                     <View style={styles.employeePreviewInfo}>
-                                                        <Text style={styles.employeePreviewName}>{employee.name}</Text>
-                                                        <Text style={styles.employeePreviewRole}>{employee.role}</Text>
+                                                        <Text style={[styles.employeePreviewName, { color: colors.text }]}>{employee.name}</Text>
+                                                        <Text style={[styles.employeePreviewRole, { color: colors.textSecondary }]}>{employee.role}</Text>
                                                     </View>
                                                 </View>
                                             ))}
                                             {employees.length > 3 && (
-                                                <Text style={styles.moreEmployeesText}>
+                                                <Text style={[styles.moreEmployeesText, { color: colors.primary }]}>
                                                     +{employees.length - 3} more employees
                                                 </Text>
                                             )}

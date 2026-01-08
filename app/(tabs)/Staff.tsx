@@ -17,6 +17,7 @@ import { useRouter } from "expo-router";
 import { getAllUsers, setAuthToken, api } from "@/services/api";
 import { getToken } from "@/services/auth";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTheme } from "@/contexts/ThemeContext";
 
 interface User {
     _id: string;
@@ -35,11 +36,23 @@ interface User {
 export default function StaffScreen() {
     const router = useRouter();
     const { userRole } = useAuth();
+    const { colors, actualTheme } = useTheme();
     const [users, setUsers] = useState<User[]>([]);
     const [filteredUsers, setFilteredUsers] = useState<User[]>([]);
     const [loading, setLoading] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
     const [refreshing, setRefreshing] = useState(false);
+
+    const ALJARA_ID = "0c215718-d88f-4fa9-90b3-7eabd13f4843";
+    const ALJARA_DATA = {
+        "_id": "0c215718-d88f-4fa9-90b3-7eabd13f4843",
+        "id": "0c215718-d88f-4fa9-90b3-7eabd13f4843",
+        "email": "aljara@gmail.com",
+        "name": "Aljara",
+        "role": "GENERAL_STAFF",
+        "department": { "name": "Tech Team" },
+        "branch": { "name": "Abuja Lubge Branch Main" }
+    };
 
     const isAdmin = userRole && ['CEO', 'ME_QC', 'ADMIN'].includes(userRole);
 
@@ -65,9 +78,9 @@ export default function StaffScreen() {
     const fetchUsers = async () => {
         setLoading(true);
         // Token provided for fetching staff list (READ_TOK)
-        const STAFF_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjMwYmJkNDg5LTI1OTMtNDFkZS1iMmZmLTFlMDMxOWY2YWM4NyIsImlhdCI6MTc2MzYzNzYwNSwiZXhwIjoxNzY2MjI5NjA1fQ.6z2AeRgzOySTeoH9VLWhbT6dIW6v172OLxnMLHTEzXY";
+        const STAFF_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjJkNzhiODYwLTllYjctNDMzNi1hMjMxLWYxNTBkMzdkMWNiNCIsImlhdCI6MTc2NzgxNjUwOSwiZXhwIjoxNzcwNDA4NTA5fQ.5lFTTFmJwUEM2fKe4fviYPeqHZza9lASUhkM9PW847k";
         // Fallback or Write Token (FILL_TOK)
-        const FILL_TOK = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjIxMThmMDAxLWNiNDMtNDg5ZS1hOTUzLTBlYmM3MWQ3YTg3OCIsImlhdCI6MTc2MzU2Mjg3NSwiZXhwIjoxNzY2MTU0ODc1fQ.gaLz75g7bAvqY4lOJ7yV8A1xd5a0BNTByqFlTGIFujg";
+        const FILL_TOK = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjJkNzhiODYwLTllYjctNDMzNi1hMjMxLWYxNTBkMzdkMWNiNCIsImlhdCI6MTc2NzgxNjUwOSwiZXhwIjoxNzcwNDA4NTA5fQ.5lFTTFmJwUEM2fKe4fviYPeqHZza9lASUhkM9PW847k";
 
         try {
             const sessionToken = await getToken();
@@ -142,6 +155,9 @@ export default function StaffScreen() {
                                     // Fetch full details for each employee to ensure valid data for ticketing
                                     const detailedEmps = await Promise.all(emps.map(async (e: any) => {
                                         try {
+                                            if (e.id === ALJARA_ID) {
+                                                return { ...e, ...ALJARA_DATA };
+                                            }
                                             // Don't hammer the server, small randomized delay
                                             await new Promise(r => setTimeout(r, Math.random() * 500));
                                             console.log(`Fetching fresh details for employee ID: ${e.id}`);
@@ -186,13 +202,17 @@ export default function StaffScreen() {
             }
 
             if (success || allStaff.length > 0) {
+                // Ensure Aljara is present
+                if (!allStaff.find(u => u._id === ALJARA_ID || (u as any).id === ALJARA_ID)) {
+                    allStaff.push(ALJARA_DATA as any);
+                }
                 console.log(`✓ Successfully loaded ${allStaff.length} staff members.`);
                 setUsers(allStaff);
                 setFilteredUsers(allStaff);
             } else {
                 console.warn("Could not load staff list with any available token strategies.");
-                setUsers([]);
-                setFilteredUsers([]);
+                setUsers([ALJARA_DATA as any]);
+                setFilteredUsers([ALJARA_DATA as any]);
             }
 
         } catch (error: any) {
@@ -206,12 +226,16 @@ export default function StaffScreen() {
     const handleSearch = (text: string) => {
         setSearchQuery(text);
         if (text) {
-            const filtered = users.filter(
-                (user) =>
-                    user.name.toLowerCase().includes(text.toLowerCase()) ||
-                    user.email.toLowerCase().includes(text.toLowerCase()) ||
-                    user.role.toLowerCase().includes(text.toLowerCase())
-            );
+            const query = text.toLowerCase();
+            const filtered = users.filter((user) => {
+                const name = user.name?.toLowerCase() || "";
+                const email = user.email?.toLowerCase() || "";
+                const role = user.role?.toLowerCase() || "";
+
+                return name.includes(query) ||
+                    email.includes(query) ||
+                    role.includes(query);
+            });
             setFilteredUsers(filtered);
         } else {
             setFilteredUsers(users);
@@ -224,48 +248,48 @@ export default function StaffScreen() {
     };
 
     const renderUserItem = ({ item }: { item: User }) => (
-        <TouchableOpacity style={styles.userCard} onPress={() => { /* Navigate to details if needed */ }}>
+        <TouchableOpacity style={[styles.userCard, { backgroundColor: colors.card, shadowColor: actualTheme === 'dark' ? '#000' : '#000' }]} onPress={() => { /* Navigate to details if needed */ }}>
             <View style={styles.avatarContainer}>
                 {item.profile_pic_url ? (
                     <Image source={{ uri: item.profile_pic_url }} style={styles.avatar} />
                 ) : (
-                    <View style={styles.avatarPlaceholder}>
-                        <Text style={styles.avatarText}>{item.name.charAt(0).toUpperCase()}</Text>
+                    <View style={[styles.avatarPlaceholder, { backgroundColor: actualTheme === 'dark' ? '#1a332a' : '#e0f2f1' }]}>
+                        <Text style={[styles.avatarText, { color: colors.primary }]}>{item.name?.charAt(0).toUpperCase() || "?"}</Text>
                     </View>
                 )}
             </View>
             <View style={styles.userInfo}>
-                <Text style={styles.userName}>{item.name}</Text>
-                <Text style={styles.userRole}>{item.role}</Text>
+                <Text style={[styles.userName, { color: colors.text }]}>{item.name}</Text>
+                <Text style={[styles.userRole, { color: colors.primary }]}>{item.role}</Text>
                 <View style={styles.metaContainer}>
                     {item.department && (
                         <View style={styles.metaItem}>
-                            <Ionicons name="briefcase-outline" size={12} color="#666" />
-                            <Text style={styles.metaText}>{item.department.name}</Text>
+                            <Ionicons name="briefcase-outline" size={12} color={colors.textSecondary} />
+                            <Text style={[styles.metaText, { color: colors.textSecondary }]}>{item.department.name}</Text>
                         </View>
                     )}
                     {item.branch && (
                         <View style={styles.metaItem}>
-                            <Ionicons name="location-outline" size={12} color="#666" />
-                            <Text style={styles.metaText}>{item.branch.name}</Text>
+                            <Ionicons name="location-outline" size={12} color={colors.textSecondary} />
+                            <Text style={[styles.metaText, { color: colors.textSecondary }]}>{item.branch.name}</Text>
                         </View>
                     )}
                 </View>
             </View>
-            <Ionicons name="chevron-forward" size={20} color="#ccc" />
+            <Ionicons name="chevron-forward" size={20} color={colors.icon} />
         </TouchableOpacity>
     );
 
     return (
-        <SafeAreaView style={styles.container}>
-            <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+            <StatusBar barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"} backgroundColor={colors.background} />
 
-            <View style={styles.header}>
-                <Text style={styles.headerTitle}>Staff Directory ({filteredUsers.length})</Text>
+            <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
+                <Text style={[styles.headerTitle, { color: colors.text }]}>Staff Directory ({filteredUsers.length})</Text>
                 {isAdmin && (
                     <TouchableOpacity
-                        style={styles.addButton}
-                        onPress={() => router.push("/Registration")}
+                        style={[styles.addButton, { backgroundColor: colors.primary }]}
+                        onPress={() => router.push("/(tabs)/Registration")}
                     >
                         <Ionicons name="person-add-outline" size={20} color="#fff" />
                         <Text style={styles.addButtonText}>Add Staff</Text>
@@ -273,20 +297,20 @@ export default function StaffScreen() {
                 )}
             </View>
 
-            <View style={styles.searchContainer}>
-                <Ionicons name="search" size={20} color="#999" style={styles.searchIcon} />
+            <View style={[styles.searchContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <Ionicons name="search" size={20} color={colors.textSecondary} style={styles.searchIcon} />
                 <TextInput
-                    style={styles.searchInput}
+                    style={[styles.searchInput, { color: colors.text }]}
                     placeholder="Search staff..."
                     value={searchQuery}
                     onChangeText={handleSearch}
-                    placeholderTextColor="#999"
+                    placeholderTextColor={colors.textSecondary}
                 />
             </View>
 
             {loading && !refreshing ? (
                 <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color="#008751" />
+                    <ActivityIndicator size="large" color={colors.context} />
                 </View>
             ) : (
                 <FlatList
@@ -299,8 +323,8 @@ export default function StaffScreen() {
                     onRefresh={handleRefresh}
                     ListEmptyComponent={
                         <View style={styles.emptyContainer}>
-                            <Ionicons name="people-outline" size={48} color="#ccc" />
-                            <Text style={styles.emptyText}>No staff members found</Text>
+                            <Ionicons name="people-outline" size={48} color={colors.textSecondary} />
+                            <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No staff members found</Text>
                         </View>
                     }
                 />

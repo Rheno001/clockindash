@@ -52,13 +52,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         if (!isAuthenticated && !isPublicPage) {
             // Redirect to Login if not authenticated and not on a public page
-            router.replace('/Login');
+            router.replace('/(tabs)/Login');
         } else if (isAuthenticated && leafSegment === 'Registration') {
             // Check if user has permission to access Registration page
             const allowedRoles = ['CEO', 'ME_QC', 'ADMIN'];
             if (!userRole || !allowedRoles.includes(userRole)) {
                 // User doesn't have the required role
-                router.replace('/Dashboard');
+                router.replace('/(tabs)/Dashboard');
             }
         }
     }, [isAuthenticated, userRole, segments, isLoading]);
@@ -93,7 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await removeToken();
         setIsAuthenticated(false);
         setUserRole(null);
-        router.replace('/Login');
+        router.replace('/(tabs)/Login');
     };
 
     const hasRole = (allowedRoles: string[]) => {

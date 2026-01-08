@@ -10,12 +10,14 @@ import {
     ActivityIndicator,
     Alert,
     RefreshControl,
+    Switch,
 } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { getCurrentUser, getUserById, setAuthToken, api } from "@/services/api";
 import { getToken, getUserId } from "@/services/auth";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTheme } from "@/contexts/ThemeContext";
 
 interface UserProfile {
     id: string;
@@ -42,6 +44,7 @@ interface UserProfile {
 export default function AccountScreen() {
     const router = useRouter();
     const { userRole, logout } = useAuth();
+    const { actualTheme, setTheme, colors } = useTheme();
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -71,7 +74,7 @@ export default function AccountScreen() {
             const token = await getToken();
             if (!token) {
                 Alert.alert("Session Expired", "Please log in again.", [
-                    { text: "OK", onPress: () => router.replace("/Login" as any) },
+                    { text: "OK", onPress: () => router.replace("/(tabs)/Login" as any) },
                 ]);
                 return;
             }
@@ -173,7 +176,7 @@ export default function AccountScreen() {
 
             if (error?.response?.status === 401) {
                 Alert.alert("Session Expired", "Please log in again.", [
-                    { text: "OK", onPress: () => router.replace("/Login" as any) },
+                    { text: "OK", onPress: () => router.replace("/(tabs)/Login" as any) },
                 ]);
             } else if (error?.response?.status === 404) {
                 Alert.alert(
@@ -285,10 +288,10 @@ export default function AccountScreen() {
     }
 
     return (
-        <SafeAreaView style={styles.container}>
-            <StatusBar barStyle="light-content" backgroundColor="#008751" />
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+            <StatusBar barStyle={actualTheme === 'dark' ? "light-content" : "light-content"} backgroundColor="#008751" />
 
-            {/* Header */}
+            {/* Standard Header with Theme Support - Keeping the green header for brand identity */}
             <View style={styles.header}>
                 <Text style={styles.headerTitle}>My Profile</Text>
                 <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
@@ -299,11 +302,11 @@ export default function AccountScreen() {
             <ScrollView
                 showsVerticalScrollIndicator={false}
                 refreshControl={
-                    <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={["#008751"]} />
+                    <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={["#008751"]} tintColor={colors.primary} />
                 }
             >
                 {/* Profile Header Card */}
-                <View style={styles.profileHeaderCard}>
+                <View style={[styles.profileHeaderCard, { backgroundColor: colors.card }]}>
                     <View style={styles.avatarContainer}>
                         {userProfile.profile_pic_url ? (
                             <View style={styles.avatar}>
@@ -320,7 +323,7 @@ export default function AccountScreen() {
                             </View>
                         )}
                     </View>
-                    <Text style={styles.profileName}>{userProfile.name}</Text>
+                    <Text style={[styles.profileName, { color: colors.text }]}>{userProfile.name}</Text>
                     <View style={[styles.roleBadge, { backgroundColor: getRoleColor(userProfile.role) }]}>
                         <MaterialCommunityIcons
                             name={getRoleIcon(userProfile.role) as any}
@@ -334,48 +337,48 @@ export default function AccountScreen() {
                 {/* Personal Information Section */}
                 <View style={styles.section}>
                     <Text style={styles.sectionTitle}>PERSONAL INFORMATION</Text>
-                    <View style={styles.card}>
-                        <View style={styles.infoRow}>
+                    <View style={[styles.card, { backgroundColor: colors.card }]}>
+                        <View style={[styles.infoRow, { borderBottomColor: colors.border }]}>
                             <View style={styles.infoIconContainer}>
                                 <Ionicons name="mail-outline" size={20} color="#008751" />
                             </View>
                             <View style={styles.infoContent}>
                                 <Text style={styles.infoLabel}>Email</Text>
-                                <Text style={styles.infoValue}>{userProfile.email}</Text>
+                                <Text style={[styles.infoValue, { color: colors.text }]}>{userProfile.email}</Text>
                             </View>
                         </View>
 
                         {userProfile.phone && (
-                            <View style={styles.infoRow}>
+                            <View style={[styles.infoRow, { borderBottomColor: colors.border }]}>
                                 <View style={styles.infoIconContainer}>
                                     <Ionicons name="call-outline" size={20} color="#008751" />
                                 </View>
                                 <View style={styles.infoContent}>
                                     <Text style={styles.infoLabel}>Phone</Text>
-                                    <Text style={styles.infoValue}>{userProfile.phone}</Text>
+                                    <Text style={[styles.infoValue, { color: colors.text }]}>{userProfile.phone}</Text>
                                 </View>
                             </View>
                         )}
 
                         {userProfile.dob && (
-                            <View style={styles.infoRow}>
+                            <View style={[styles.infoRow, { borderBottomColor: colors.border }]}>
                                 <View style={styles.infoIconContainer}>
                                     <Ionicons name="calendar-outline" size={20} color="#008751" />
                                 </View>
                                 <View style={styles.infoContent}>
                                     <Text style={styles.infoLabel}>Date of Birth</Text>
-                                    <Text style={styles.infoValue}>{formatDate(userProfile.dob)}</Text>
+                                    <Text style={[styles.infoValue, { color: colors.text }]}>{formatDate(userProfile.dob)}</Text>
                                 </View>
                             </View>
                         )}
 
-                        <View style={styles.infoRow}>
+                        <View style={[styles.infoRow, { borderBottomColor: colors.border }]}>
                             <View style={styles.infoIconContainer}>
                                 <Ionicons name="finger-print-outline" size={20} color="#008751" />
                             </View>
                             <View style={styles.infoContent}>
                                 <Text style={styles.infoLabel}>User ID</Text>
-                                <Text style={[styles.infoValue, styles.monoText]}>
+                                <Text style={[styles.infoValue, styles.monoText, { color: colors.text }]}>
                                     {userProfile.id || userProfile._id}
                                 </Text>
                             </View>
@@ -386,39 +389,39 @@ export default function AccountScreen() {
                 {/* Work Information Section */}
                 <View style={styles.section}>
                     <Text style={styles.sectionTitle}>WORK INFORMATION</Text>
-                    <View style={styles.card}>
+                    <View style={[styles.card, { backgroundColor: colors.card }]}>
                         {userProfile.department && (
-                            <View style={styles.infoRow}>
+                            <View style={[styles.infoRow, { borderBottomColor: colors.border }]}>
                                 <View style={styles.infoIconContainer}>
                                     <MaterialCommunityIcons name="domain" size={20} color="#008751" />
                                 </View>
                                 <View style={styles.infoContent}>
                                     <Text style={styles.infoLabel}>Department</Text>
-                                    <Text style={styles.infoValue}>{userProfile.department.name}</Text>
+                                    <Text style={[styles.infoValue, { color: colors.text }]}>{userProfile.department.name}</Text>
                                 </View>
                             </View>
                         )}
 
                         {userProfile.branch && (
                             <>
-                                <View style={styles.infoRow}>
+                                <View style={[styles.infoRow, { borderBottomColor: colors.border }]}>
                                     <View style={styles.infoIconContainer}>
                                         <Ionicons name="business-outline" size={20} color="#008751" />
                                     </View>
                                     <View style={styles.infoContent}>
                                         <Text style={styles.infoLabel}>Branch</Text>
-                                        <Text style={styles.infoValue}>{userProfile.branch.name}</Text>
+                                        <Text style={[styles.infoValue, { color: colors.text }]}>{userProfile.branch.name}</Text>
                                     </View>
                                 </View>
 
                                 {userProfile.branch.address && (
-                                    <View style={styles.infoRow}>
+                                    <View style={[styles.infoRow, { borderBottomColor: colors.border }]}>
                                         <View style={styles.infoIconContainer}>
                                             <Ionicons name="location-outline" size={20} color="#008751" />
                                         </View>
                                         <View style={styles.infoContent}>
                                             <Text style={styles.infoLabel}>Branch Address</Text>
-                                            <Text style={styles.infoValue}>{userProfile.branch.address}</Text>
+                                            <Text style={[styles.infoValue, { color: colors.text }]}>{userProfile.branch.address}</Text>
                                             {userProfile.branch.location_city && (
                                                 <Text style={styles.infoSubValue}>
                                                     {userProfile.branch.location_city}
@@ -431,22 +434,44 @@ export default function AccountScreen() {
                         )}
 
                         {userProfile.created_at && (
-                            <View style={styles.infoRow}>
+                            <View style={[styles.infoRow, { borderBottomColor: colors.border }]}>
                                 <View style={styles.infoIconContainer}>
                                     <Ionicons name="time-outline" size={20} color="#008751" />
                                 </View>
                                 <View style={styles.infoContent}>
                                     <Text style={styles.infoLabel}>Member Since</Text>
-                                    <Text style={styles.infoValue}>{formatDate(userProfile.created_at)}</Text>
+                                    <Text style={[styles.infoValue, { color: colors.text }]}>{formatDate(userProfile.created_at)}</Text>
                                 </View>
                             </View>
                         )}
                     </View>
                 </View>
 
+                {/* Settings Section */}
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>SETTINGS</Text>
+                    <View style={[styles.card, { backgroundColor: colors.card }]}>
+                        <View style={[styles.infoRow, { borderBottomWidth: 0, alignItems: 'center', justifyContent: 'space-between', borderBottomColor: colors.border }]}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                <View style={styles.infoIconContainer}>
+                                    <Ionicons name={actualTheme === 'dark' ? "moon" : "moon-outline"} size={20} color="#008751" />
+                                </View>
+                                <Text style={[styles.infoValue, { color: colors.text }]}>Dark Mode</Text>
+                            </View>
+                            <Switch
+                                trackColor={{ false: "#767577", true: "#008751" }}
+                                thumbColor={"#f4f3f4"}
+                                ios_backgroundColor="#3e3e3e"
+                                onValueChange={(val) => setTheme(val ? 'dark' : 'light')}
+                                value={actualTheme === 'dark'}
+                            />
+                        </View>
+                    </View>
+                </View>
+
                 {/* Action Buttons */}
                 <View style={styles.section}>
-                    <TouchableOpacity style={styles.actionButton} onPress={handleLogout}>
+                    <TouchableOpacity style={[styles.actionButton, { backgroundColor: colors.card }]} onPress={handleLogout}>
                         <Ionicons name="log-out-outline" size={22} color="#dc2626" />
                         <Text style={styles.actionButtonText}>Logout</Text>
                         <Ionicons name="chevron-forward" size={20} color="#dc2626" />

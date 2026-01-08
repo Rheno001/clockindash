@@ -1,13 +1,18 @@
+/** API Service updated with Leave Management endpoints */
 import axios from "axios";
 
 // Use environment variable if available; otherwise fall back to the production URL.
-const BASE_URL = (process.env?.API_BASE_URL as string) || (process.env?.REACT_NATIVE_API_BASE_URL as string) || "https://urni-project-backend-44bx.onrender.com";
+const PRIMARY_URL = "https://urni-project-backend-44bx.onrender.com";
+const SECONDARY_URL = "https://urni-project-backend.onrender.com";
+
+const BASE_URL = (process.env?.API_BASE_URL as string) || (process.env?.REACT_NATIVE_API_BASE_URL as string) || PRIMARY_URL;
 
 export const api = axios.create({
   baseURL: BASE_URL,
   headers: {
     "Content-Type": "application/json",
   },
+  timeout: 15000, // Increase timeout for Render cold starts
 });
 
 // Add request interceptor for debugging
@@ -44,6 +49,13 @@ export const getAttendanceStatus = () => api.get("/api/attendance/status");
 export const getStaffAttendance = (branchId?: string) =>
   api.get(branchId ? `/api/attendance/staff?branch=${branchId}` : "/api/attendance/staff");
 
+// Get attendance statuses lookup
+export const getAttendanceStatuses = () => api.get("/api/lookups/attendance-statuses");
+
+// Get attendance statistics (for CEO/ME_QC)
+export const getAttendanceStats = (params?: { period?: 'day' | 'week' | 'month'; date?: string }) =>
+  api.get("/api/attendance/stats", { params });
+
 // Branch endpoints
 export const createBranch = (payload: any) => api.post("/api/branches", payload);
 export const getBranches = () => api.get("/api/lookups/branches");
@@ -57,13 +69,29 @@ export const createDepartment = (payload: { name: string }) => api.post("/api/de
 export const getDepartmentDetails = (id: string) => api.get(`/api/departments/${id}`);
 export const getDepartmentUsers = (departmentName: string) => api.get(`/api/lookups/users?department=${encodeURIComponent(departmentName)}`);
 export const deleteDepartment = (id: string) => api.delete(`/api/departments/${id}`);
+// Set department head
+export const setDepartmentHead = (payload: { department_id: string; user_id: string }, token?: string) => {
+  const config = token ? { headers: { Authorization: `Bearer ${token}` } } : {};
+  // Backend requires PATCH and camelCase keys for this endpoint
+  return api.patch("/api/departments/set-head", {
+    departmentId: payload.department_id,
+    userId: payload.user_id
+  }, config);
+};
+
+// Remove department head - added/updated to fix undefined error
+export const removeDepartmentHead = (payload: { departmentId: string; userId: string }, token?: string) => {
+  const config = token ? { headers: { Authorization: `Bearer ${token}` } } : {};
+  // Backend requires PATCH for this endpoint
+  return api.patch("/api/departments/remove-user", payload, config);
+};
 
 // User endpoints
 export const getAllUsers = () => api.get("/api/lookups/users");
 export const getCurrentUser = () => api.get("/api/lookups/users/me");
 export const getUserById = (id: string) => api.get(`/api/lookups/users/${id}`);
 export const createUser = (payload: Record<string, any>) => {
-  const token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjMwYmJkNDg5LTI1OTMtNDFkZS1iMmZmLTFlMDMxOWY2YWM4NyIsImlhdCI6MTc2MzYzNzYwNSwiZXhwIjoxNzY2MjI5NjA1fQ.6z2AeRgzOySTeoH9VLWhbT6dIW6v172OLxnMLHTEzXY";
+  const token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjJkNzhiODYwLTllYjctNDMzNi1hMjMxLWYxNTBkMzdkMWNiNCIsImlhdCI6MTc2NzgxNjUwOSwiZXhwIjoxNzcwNDA4NTA5fQ.5lFTTFmJwUEM2fKe4fviYPeqHZza9lASUhkM9PW847k";
   return api.post("/api/lookups/users", payload, {
     headers: {
       Authorization: `Bearer ${token}`
@@ -81,19 +109,33 @@ export const updateTicketStatus = (id: string, status: string) =>
 export const assignTicket = (id: string, assigneeId: string) =>
   api.patch(`/api/tickets/${id}/assign`, { assigneeId });
 export const acknowledgeTicket = (id: string) =>
-  api.patch(`/api/tickets/${id}/acknowledge`);
+  api.put(`/api/tickets/${id}/respond`, { action: 'ACKNOWLEDGE' });
 export const contestTicket = (id: string, payload: { reason: string }) =>
-  api.patch(`/api/tickets/${id}/contest`, payload);
+  api.put(`/api/tickets/${id}/respond`, { action: 'CONTEST', contest_note: payload.reason });
+
+export const respondToTicket = (id: string, payload: { status: 'ACKNOWLEDGED' | 'CONTESTED'; contest_note?: string }) => {
+  const action = payload.status === 'ACKNOWLEDGED' ? 'ACKNOWLEDGE' : 'CONTEST';
+  return api.put(`/api/tickets/${id}/respond`, {
+    action,
+    contest_note: payload.contest_note
+  });
+};
 
 // Message endpoints
 export const sendMessage = (payload: { receiver_id: string; content: string }) =>
   api.post("/api/messages", payload);
 export const getMyMessages = () => api.get("/api/messages");
+export const getInboxMessages = () => api.get("/api/messages/inbox");
 export const getMessageDetails = (id: string) => api.get(`/api/messages/${id}`);
 export const markMessageAsRead = (id: string) => api.patch(`/api/messages/${id}/read`);
 export const createLeaveRequest = (payload: { type: string; reason: string; start_date: string; end_date: string }) =>
-  api.post("/api/attendance/leave", payload);
+  api.post("/api/leave", payload);
 
+export const getMyLeaveRequests = () => api.get("/api/attendance/leave");
 
+export const getPendingLeaveRequests = () => api.get("/api/leave/pending");
+
+export const respondToLeaveRequest = (requestId: string, payload: { status: 'APPROVED' | 'REJECTED'; comment?: string }) =>
+  api.post(`/api/leave/${requestId}/respond`, payload);
 
 export default api;

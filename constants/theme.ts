@@ -11,19 +11,39 @@ const tintColorDark = '#fff';
 export const Colors = {
   light: {
     text: '#11181C',
-    background: '#fff',
+    textSecondary: '#666666',
+    background: '#f8f9fa',
+    card: '#ffffff',
     tint: tintColorLight,
     icon: '#687076',
     tabIconDefault: '#687076',
     tabIconSelected: tintColorLight,
+    primary: '#008751',
+    border: '#eeeeee',
+    white: '#ffffff',
+    error: '#dc2626',
+    success: '#10b981',
+    warning: '#f59e0b',
+    successBackground: '#f0fdf4',
+    infoBackground: '#f0f9ff',
   },
   dark: {
     text: '#ECEDEE',
-    background: '#151718',
+    textSecondary: '#A1A1AA',
+    background: '#121212',
+    card: '#1E1E1E',
     tint: tintColorDark,
     icon: '#9BA1A6',
     tabIconDefault: '#9BA1A6',
     tabIconSelected: tintColorDark,
+    primary: '#00A86B', // Slightly lighter green for dark mode
+    border: '#2C2C2C',
+    white: '#ffffff',
+    error: '#ef4444',
+    success: '#34D399',
+    warning: '#fbbf24',
+    successBackground: '#064e3b', // Dark green
+    infoBackground: '#0c4a6e', // Dark blue
   },
 };
 
