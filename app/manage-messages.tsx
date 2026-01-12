@@ -1,321 +1,558 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { sendMessage, getMyMessages, getInboxMessages, setAuthToken, getAllUsers, getBranches, api } from '@/services/api';
-import { getToken } from '@/services/auth';
+import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-
-// The JWT token provided for this specific messaging session
-const MESSAGE_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjIxMThmMDAxLWNiNDMtNDg5ZS1hOTUzLTBlYmM3MWQ3YTg3OCIsImlhdCI6MTc2MzU2Mjg3NSwiZXhwIjoxNzY2MTU0ODc1fQ.gaLz75g7bAvqY4lOJ7yV8A1xd5a0BNTByqFlTGIFujg";
+import {
+    getAllUsers,
+    getConversationMessages,
+    getInboxMessages,
+    sendMessage,
+    setAuthToken
+} from '@/services/api';
+import { getToken, getUserId } from '@/services/auth';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+    ActivityIndicator,
+    Alert,
+    FlatList,
+    KeyboardAvoidingView,
+    Platform,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View
+} from 'react-native';
 
 export default function MessageManagementScreen() {
     const router = useRouter();
     const { colors, actualTheme } = useTheme();
-    const [messages, setMessages] = useState<any[]>([]);
-    const [loading, setLoading] = useState(false);
-    const [sending, setSending] = useState(false);
-    const [users, setUsers] = useState<any[]>([]);
-    const [loadingUsers, setLoadingUsers] = useState(false);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [selectedUser, setSelectedUser] = useState<any>(null);
-    const [messageContent, setMessageContent] = useState('');
+    const { userRole } = useAuth();
 
+    // -- State --
+    const [view, setView] = useState<'inbox' | 'chat' | 'new_chat'>('inbox');
+    const [loading, setLoading] = useState(false);
+    const [myUserId, setMyUserId] = useState<string | null>(null);
+
+    // Data
+    const [inboxThreads, setInboxThreads] = useState<any[]>([]);
+    const [chatMessages, setChatMessages] = useState<any[]>([]);
+    const [users, setUsers] = useState<any[]>([]);
+    const [searchQuery, setSearchQuery] = useState('');
+
+    // Active Chat
+    const [activeUser, setActiveUser] = useState<any>(null);
+    const [messageContent, setMessageContent] = useState('');
+    const [sending, setSending] = useState(false);
+
+    // Refs
+    const flatListRef = useRef<FlatList>(null);
+
+    // -- Lifecycle --
     useEffect(() => {
-        initializeScreen();
+        initialize();
+
+        // Poll for inbox updates every 10 seconds
+        const inboxInterval = setInterval(fetchInbox, 10000);
+        return () => clearInterval(inboxInterval);
     }, []);
 
-    const initializeScreen = async () => {
+    useEffect(() => {
+        // Poll for active chat updates every 3 seconds if in chat view
+        let chatInterval: any;
+        if (view === 'chat' && activeUser) {
+            chatInterval = setInterval(() => {
+                fetchChat(activeUser.id, false); // false = silent update
+            }, 3000);
+        }
+        return () => {
+            if (chatInterval) clearInterval(chatInterval);
+        };
+    }, [view, activeUser]);
+
+    useEffect(() => {
+        // Auto-scroll to bottom only on *initial* load or when user sends message
+        // We avoid auto-scrolling on every poll to not disrupt reading
+        if (view === 'chat' && chatMessages.length > 0 && !loading) {
+            // Simple logic: scroll if we have new messages at the bottom
+            // For now, we'll rely on the user scroll or new send action
+        }
+    }, [chatMessages, view]);
+
+    // -- Actions --
+
+    const initialize = async () => {
         setLoading(true);
-        // We use the provided token for messaging
-        setAuthToken(MESSAGE_TOKEN);
-        await fetchMessages();
-        await fetchUsers();
+        const token = await getToken();
+        const id = await getUserId();
+        setMyUserId(id);
+        if (token) setAuthToken(token);
+        await fetchInbox();
         setLoading(false);
     };
 
-    const findArray = (obj: any): any[] => {
-        if (!obj) return [];
-        if (Array.isArray(obj)) return obj;
-        const data = obj.data || obj;
-        if (Array.isArray(data)) return data;
-        if (data.data && Array.isArray(data.data)) return data.data;
-        if (data.messages && Array.isArray(data.messages)) return data.messages;
-        if (data.users && Array.isArray(data.users)) return data.users;
-        for (const key in data) {
-            if (Array.isArray(data[key])) return data[key];
-        }
-        return [];
-    };
-
-    const fetchMessages = async () => {
+    const fetchInbox = async () => {
         try {
-            const response = await getInboxMessages() as any;
-            setMessages(findArray(response));
-        } catch (error) {
-            console.log("Fetch messages error (expected if 404):", error);
-            setMessages([]);
+            const res: any = await getInboxMessages();
+            const threads = res.data?.data || res.data || [];
+            setInboxThreads(threads);
+        } catch (e) {
+            console.log("Error fetching inbox", e);
         }
     };
 
-    const fetchUsers = async () => {
+    const fetchMUsers = async () => {
+        setLoading(true);
         try {
-            setLoadingUsers(true);
-            const DISCOVERY_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjAwYzYxZDRiLTBhN2ItNDBiZC04OTBlLTMxNTVlMTJiZGUzMyIsImlhdCI6MTc2NDY3MjAzNywiZXhwIjoxNzY3MjY0MDM3fQ.apOcWxzeqawJV5W0s2J1OLrGA7YnyCEvT9wN6ZA4a2c";
-            setAuthToken(DISCOVERY_TOKEN);
-            let allStaff: any[] = [];
-
-            // 1. Fetch Branches first
-            let fetchedBranches: any[] = [];
-            try {
-                const branchRes = await getBranches() as any;
-                fetchedBranches = findArray(branchRes);
-            } catch (e) { }
-
-            // Fallback for branches
-            if (fetchedBranches.length === 0) {
-                try {
-                    const fallbackRes = await api.get("/api/branches") as any;
-                    fetchedBranches = findArray(fallbackRes.data);
-                } catch (e) { }
+            const res: any = await getAllUsers();
+            const allUsers = res.data?.data || res.data || [];
+            if (Array.isArray(allUsers)) {
+                // Filter out self
+                setUsers(allUsers.filter((u: any) => u.id !== myUserId));
             }
-
-            if (fetchedBranches.length > 0) {
-                const paths = [
-                    (id: string) => `/api/branches/${id}/employees`,
-                    (id: string) => `/api/branches/${id}/staff`,
-                    (id: string) => `/api/users?branch_id=${id}`
-                ];
-
-                for (const branch of fetchedBranches) {
-                    const bId = branch.id || branch.uuid || branch._id || branch.ID;
-                    if (!bId) continue;
-
-                    for (const getPath of paths) {
-                        try {
-                            const url = getPath(bId);
-                            const res = await api.get(url);
-                            const employees = findArray(res.data);
-
-                            if (employees.length > 0) {
-                                employees.forEach((emp: any) => {
-                                    if (!allStaff.find(u => u.id === emp.id || u.email === emp.email)) {
-                                        allStaff.push({ ...emp, branchName: branch.name });
-                                    }
-                                });
-                                break;
-                            }
-                        } catch (e) { }
-                    }
-                }
-            }
-
-            // 2. Global Fallback
-            if (allStaff.length === 0) {
-                const globals = ["/api/users", "/api/employees"];
-                for (const url of globals) {
-                    try {
-                        const res = await api.get(url);
-                        const data = findArray(res.data);
-                        if (data.length > 0) {
-                            allStaff = data;
-                            break;
-                        }
-                    } catch (e) { }
-                }
-            }
-
-            setUsers(allStaff.filter(u => u && (u.id || u.name)));
-            setAuthToken(MESSAGE_TOKEN); // Revert to messaging token for actual sending
-        } catch (error) {
-            console.error("Discovery error:", error);
+        } catch (e) {
+            console.log("Error fetching users", e);
         } finally {
-            setLoadingUsers(false);
+            setLoading(false);
         }
     };
 
-    const handleSendMessage = async () => {
-        if (!selectedUser) {
-            Alert.alert("Error", "Please select a recipient");
-            return;
+    const fetchChat = async (userId: string, showLoading = true) => {
+        if (showLoading) setLoading(true);
+        try {
+            const res: any = await getConversationMessages(userId);
+            const msgs = res.data?.data || res.data || [];
+
+            // Only update state if different to prevent re-renders/scroll jumps
+            setChatMessages(prev => {
+                const isDifferent = msgs.length !== prev.length || msgs[msgs.length - 1]?.id !== prev[prev.length - 1]?.id;
+                return isDifferent ? msgs : prev;
+            });
+
+            // Scroll to bottom on initial load
+            if (showLoading && msgs.length > 0) {
+                setTimeout(() => flatListRef.current?.scrollToEnd({ animated: false }), 200);
+            }
+        } catch (e) {
+            console.log("Error fetching conversation", e);
+        } finally {
+            if (showLoading) setLoading(false);
         }
-        if (!messageContent.trim()) {
-            Alert.alert("Error", "Please enter a message");
-            return;
-        }
+    };
+
+    const openChat = async (user: any) => {
+        setActiveUser(user);
+        setView('chat');
+        setChatMessages([]);
+        await fetchChat(user.id, true);
+    };
+
+    const handleSend = async () => {
+        if (!messageContent.trim() || !activeUser) return;
+        setSending(true);
+        const tempId = Date.now().toString();
+        const optimisticMsg = {
+            id: tempId,
+            content: messageContent,
+            sender_id: myUserId,
+            created_at: new Date().toISOString(),
+            isOptimistic: true
+        };
+
+        // Optimistic update
+        setChatMessages(prev => [...prev, optimisticMsg]);
+        const msgToSend = messageContent;
+        setMessageContent('');
 
         try {
-            setSending(true);
-            const payload = {
-                receiver_id: selectedUser.id,
-                content: messageContent.trim()
-            };
-
-            await sendMessage(payload);
-            Alert.alert("Success", "Message sent successfully");
-            setMessageContent('');
-            fetchMessages(); // Refresh message list
-        } catch (error: any) {
-            Alert.alert("Error", "Failed to send message. Please ensure the messaging endpoint is active.");
+            await sendMessage({
+                receiver_id: activeUser.id,
+                content: msgToSend
+            });
+            // Refresh real history to confirm and get correct server timestamps
+            const res: any = await getConversationMessages(activeUser.id);
+            const msgs = res.data?.data || res.data || [];
+            setChatMessages(msgs);
+            fetchInbox(); // Update inbox preview in background
+        } catch (e) {
+            Alert.alert("Error", "Message failed to send");
+            // Remove optimistic on failure
+            setChatMessages(prev => prev.filter(m => m.id !== tempId));
         } finally {
             setSending(false);
         }
     };
 
-    const filteredUsers = users.filter(user =>
-        (user.name && user.name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        (user.email && user.email.toLowerCase().includes(searchQuery.toLowerCase()))
+    const startNewChat = () => {
+        fetchMUsers();
+        setView('new_chat');
+    };
+
+    // -- Helpers --
+
+    const getAvatarInitials = (name: string) => {
+        return name ? name.substring(0, 2).toUpperCase() : '??';
+    };
+
+    const sortedUsers = users.filter(u =>
+        u.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        u.email?.toLowerCase().includes(searchQuery.toLowerCase())
     );
 
-    return (
-        <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={[styles.container, { backgroundColor: colors.background }]}
-        >
-            <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-                <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-                    <Ionicons name="arrow-back" size={24} color={colors.text} />
+    // -- Renders --
+
+    const renderInboxItem = ({ item }: { item: any }) => {
+        // Identify who the 'other' person is
+        const otherUser = item.sender_id === myUserId ? item.receiver : item.sender;
+        if (!otherUser) return null;
+
+        return (
+            <TouchableOpacity
+                style={[styles.threadItem, { backgroundColor: colors.card, borderBottomColor: colors.border }]}
+                onPress={() => openChat(otherUser)}
+            >
+                <View style={[styles.avatar, { backgroundColor: colors.primary }]}>
+                    <Text style={styles.avatarText}>{getAvatarInitials(otherUser.name)}</Text>
+                </View>
+                <View style={styles.threadContent}>
+                    <View style={styles.threadHeader}>
+                        <Text style={[styles.threadName, { color: colors.text }]}>{otherUser.name}</Text>
+                        <Text style={[styles.threadTime, { color: colors.textSecondary }]}>
+                            {new Date(item.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                        </Text>
+
+                    </View>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                        <Text style={[styles.threadPreview, { color: colors.textSecondary }]} numberOfLines={1}>
+                            {item.sender_id === myUserId ? 'You: ' : ''}{item.content}
+                        </Text>
+                        {!item.is_read && item.sender_id !== myUserId && (
+                            <View style={styles.unreadBadge} />
+                        )}
+                    </View>
+                </View>
+            </TouchableOpacity>
+        );
+    };
+
+    const renderMessageBubble = ({ item }: { item: any }) => {
+        const isMe = item.sender_id === myUserId;
+        const isCEO = userRole === 'CEO';
+
+        // In CEO audit mode:
+        // - If I sent it, it's on the right (Standard).
+        // - If someone else sent it (Target or Third Party), it's on the left.
+        // - We MUST show the sender's name if I am auditing, to tell who is who.
+        const showSenderName = isCEO && !isMe;
+
+        return (
+            <View style={[styles.msgRow, isMe ? styles.msgRowMe : styles.msgRowThem]}>
+                {!isMe && (
+                    <View style={[styles.tinyAvatar, { backgroundColor: colors.border, marginRight: 8 }]}>
+                        <Text style={[styles.tinyAvatarText, { color: colors.textSecondary }]}>
+                            {item.sender?.name?.[0] || activeUser?.name?.[0] || '?'}
+                        </Text>
+                    </View>
+                )}
+                <View style={{ maxWidth: '100%' }}>
+                    {showSenderName && (
+                        <Text style={{ fontSize: 10, color: colors.textSecondary, marginBottom: 2, marginLeft: 4 }}>
+                            {item.sender?.name || 'Unknown'}
+                        </Text>
+                    )}
+                    <View
+                        style={[
+                            styles.bubble,
+                            isMe ? { backgroundColor: colors.primary } : { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }
+                        ]}
+                    >
+                        <Text style={[styles.msgText, isMe ? { color: '#fff' } : { color: colors.text }]}>
+                            {item.content}
+                        </Text>
+                        <Text style={[styles.msgTime, isMe ? { color: 'rgba(255,255,255,0.7)' } : { color: colors.textSecondary }]}>
+                            {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {item.isOptimistic && ' • Sending...'}
+                        </Text>
+                    </View>
+                </View>
+            </View>
+        );
+    };
+
+    // -- Main Views --
+
+    if (view === 'inbox') {
+        return (
+            <View style={[styles.container, { backgroundColor: colors.background }]}>
+                {/* Header */}
+                <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
+                    <TouchableOpacity onPress={() => router.back()} style={styles.headerBtn}>
+                        <Ionicons name="arrow-back" size={24} color={colors.text} />
+                    </TouchableOpacity>
                     <Text style={[styles.headerTitle, { color: colors.text }]}>Messages</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.refreshButton, { backgroundColor: colors.background }]} onPress={initializeScreen}>
-                    <Ionicons name="refresh" size={20} color={colors.primary} />
+                    <TouchableOpacity onPress={() => initialize()}>
+                        <Ionicons name="refresh" size={20} color={colors.text} />
+                    </TouchableOpacity>
+                </View>
+
+                {/* List */}
+                {loading ? (
+                    <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 50 }} />
+                ) : (
+                    <FlatList
+                        data={inboxThreads}
+                        keyExtractor={(item) => item.id}
+                        renderItem={renderInboxItem}
+                        contentContainerStyle={styles.listContent}
+                        ListEmptyComponent={
+                            <View style={styles.emptyState}>
+                                <Ionicons name="chatbubbles-outline" size={64} color={colors.border} />
+                                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No messages yet</Text>
+                                <TouchableOpacity style={[styles.startBtn, { backgroundColor: colors.primary }]} onPress={startNewChat}>
+                                    <Text style={styles.startBtnText}>Start a Conversation</Text>
+                                </TouchableOpacity>
+                            </View>
+                        }
+                    />
+                )}
+
+                {/* FAB */}
+                <TouchableOpacity
+                    style={[styles.fab, { backgroundColor: colors.primary }]}
+                    onPress={startNewChat}
+                >
+                    <Ionicons name="create-outline" size={28} color="#fff" />
                 </TouchableOpacity>
             </View>
+        );
+    }
 
-            <ScrollView contentContainerStyle={styles.scrollContent}>
-                {/* User Selection Section */}
-                <View style={styles.section}>
-                    <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>New Message</Text>
-                    <View style={[styles.searchContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                        <Ionicons name="search" size={20} color={colors.icon} style={styles.searchIcon} />
-                        <TextInput
-                            style={[styles.searchInput, { color: colors.text }]}
-                            placeholder="Find a colleague..."
-                            placeholderTextColor={colors.textSecondary}
-                            value={searchQuery}
-                            onChangeText={setSearchQuery}
-                        />
-                    </View>
-
-                    {searchQuery.length > 0 && (
-                        <View style={[styles.userList, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                            {filteredUsers.slice(0, 5).map(user => (
-                                <TouchableOpacity
-                                    key={user.id}
-                                    style={[styles.userItem, { borderBottomColor: colors.border }, selectedUser?.id === user.id && { backgroundColor: colors.background }]}
-                                    onPress={() => {
-                                        setSelectedUser(user);
-                                        setSearchQuery('');
-                                    }}
-                                >
-                                    <View style={styles.userAvatar}>
-                                        <Text style={styles.avatarText}>{user.name?.[0]}</Text>
-                                    </View>
-                                    <View style={{ flex: 1 }}>
-                                        <Text style={[styles.userName, { color: colors.text }]}>{user.name}</Text>
-                                        <Text style={[styles.userRole, { color: colors.textSecondary }]}>{user.role || 'Staff'} {user.branchName ? `• ${user.branchName}` : ''}</Text>
-                                    </View>
-                                </TouchableOpacity>
-                            ))}
-                        </View>
-                    )}
-
-                    {selectedUser && (
-                        <View style={[styles.selectedUserCard, { backgroundColor: colors.card, borderColor: colors.primary }]}>
-                            <Text style={[styles.toLabel, { color: colors.primary }]}>To:</Text>
-                            <View style={styles.selectedUserInfo}>
-                                <Text style={[styles.selectedUserName, { color: colors.primary }]}>{selectedUser.name}</Text>
-                                <TouchableOpacity onPress={() => setSelectedUser(null)}>
-                                    <Ionicons name="close-circle" size={20} color={colors.error} />
-                                </TouchableOpacity>
-                            </View>
-                        </View>
-                    )}
-
-                    <View style={styles.messageInputContainer}>
-                        <TextInput
-                            style={[styles.messageInput, { backgroundColor: colors.card, borderColor: colors.border, color: colors.text }]}
-                            placeholder="Type your message..."
-                            placeholderTextColor={colors.textSecondary}
-                            value={messageContent}
-                            onChangeText={setMessageContent}
-                            multiline
-                        />
-                        <TouchableOpacity
-                            style={[styles.sendButton, { backgroundColor: colors.primary }, (!selectedUser || !messageContent.trim() || sending) && styles.sendButtonDisabled]}
-                            onPress={handleSendMessage}
-                            disabled={!selectedUser || !messageContent.trim() || sending}
-                        >
-                            {sending ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="send" size={20} color="#fff" />}
-                        </TouchableOpacity>
-                    </View>
+    if (view === 'new_chat') {
+        return (
+            <View style={[styles.container, { backgroundColor: colors.background }]}>
+                <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
+                    <TouchableOpacity onPress={() => setView('inbox')} style={styles.headerBtn}>
+                        <Ionicons name="close" size={24} color={colors.text} />
+                    </TouchableOpacity>
+                    <Text style={[styles.headerTitle, { color: colors.text }]}>New Message</Text>
+                    <View style={{ width: 24 }} />
                 </View>
 
-                {/* Messages List Section */}
-                <View style={styles.section}>
-                    <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Inbox</Text>
-                    {loading ? (
-                        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20 }} />
-                    ) : messages.length > 0 ? (
-                        messages.map((msg, index) => (
-                            <View key={msg.id || index} style={[styles.messageCard, { backgroundColor: colors.card }]}>
-                                <View style={styles.messageHeader}>
-                                    <View>
-                                        <Text style={[styles.messageSender, { color: colors.text }]}>{msg.sender?.name || 'Unknown User'}</Text>
-                                        {msg.sender?.role && <Text style={[styles.senderRole, { color: colors.primary }]}>{msg.sender.role}</Text>}
-                                    </View>
-                                    <Text style={[styles.messageTime, { color: colors.textSecondary }]}>{new Date(msg.created_at).toLocaleDateString()}</Text>
+                <View style={[styles.searchBar, { backgroundColor: colors.card }]}>
+                    <Ionicons name="search" size={20} color={colors.textSecondary} style={{ marginRight: 8 }} />
+                    <TextInput
+                        style={[styles.searchInput, { color: colors.text }]}
+                        placeholder="Search colleagues..."
+                        placeholderTextColor={colors.textSecondary}
+                        value={searchQuery}
+                        onChangeText={setSearchQuery}
+                        autoFocus
+                    />
+                </View>
+
+                {loading ? (
+                    <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 20 }} />
+                ) : (
+                    <FlatList
+                        data={sortedUsers}
+                        keyExtractor={(item) => item.id}
+                        renderItem={({ item }) => (
+                            <TouchableOpacity
+                                style={[styles.userItem, { borderBottomColor: colors.border }]}
+                                onPress={() => openChat(item)}
+                            >
+                                <View style={[styles.avatar, { backgroundColor: colors.border }]}>
+                                    <Text style={[styles.avatarText, { color: colors.textSecondary }]}>
+                                        {getAvatarInitials(item.name)}
+                                    </Text>
                                 </View>
-                                <Text style={[styles.messageContent, { color: colors.textSecondary }]}>{msg.content}</Text>
-                                {!msg.is_read && <View style={[styles.readDot, { backgroundColor: colors.primary }]} />}
-                            </View>
-                        ))
-                    ) : (
-                        <View style={styles.emptyState}>
-                            <Ionicons name="mail-unread-outline" size={60} color={colors.icon} />
-                            <Text style={[styles.emptyStateText, { color: colors.textSecondary }]}>No messages yet</Text>
-                        </View>
-                    )}
+                                <View>
+                                    <Text style={[styles.userName, { color: colors.text }]}>{item.name}</Text>
+                                    <Text style={[styles.userRole, { color: colors.textSecondary }]}>
+                                        {item.role || 'Staff'} {item.branchName ? `• ${item.branchName}` : ''}
+                                    </Text>
+                                </View>
+                            </TouchableOpacity>
+                        )}
+                    />
+                )}
+            </View>
+        );
+    }
+
+    // Chat View
+    return (
+        <KeyboardAvoidingView
+            style={[styles.container, { backgroundColor: colors.background }]}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+        >
+            <View style={[styles.chatHeader, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
+                <TouchableOpacity onPress={() => setView('inbox')} style={styles.headerBtn}>
+                    <Ionicons name="arrow-back" size={24} color={colors.text} />
+                </TouchableOpacity>
+                <View style={styles.headerInfo}>
+                    <Text style={[styles.headerName, { color: colors.text }]}>{activeUser?.name || 'Chat'}</Text>
+                    {activeUser?.role && <Text style={[styles.headerStatus, { color: colors.textSecondary }]}>{activeUser.role}</Text>}
                 </View>
-            </ScrollView>
+                {/* Placeholder for header actions */}
+                <View style={{ width: 24 }} />
+            </View>
+
+            {loading ? (
+                <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="large" color={colors.primary} />
+                </View>
+            ) : (
+                <FlatList
+                    ref={flatListRef}
+                    data={chatMessages}
+                    keyExtractor={(item) => item.id}
+                    renderItem={renderMessageBubble}
+                    contentContainerStyle={styles.chatList}
+                    onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
+                />
+            )}
+
+            <View style={[styles.inputContainer, { backgroundColor: colors.card, borderTopColor: colors.border }]}>
+                <TextInput
+                    style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+                    placeholder="Type a message..."
+                    placeholderTextColor={colors.textSecondary}
+                    value={messageContent}
+                    onChangeText={setMessageContent}
+                    multiline
+                />
+                <TouchableOpacity
+                    style={[styles.sendBtn, { backgroundColor: colors.primary }, (!messageContent.trim()) && { opacity: 0.5 }]}
+                    onPress={handleSend}
+                    disabled={!messageContent.trim() || sending}
+                >
+                    {sending ? (
+                        <ActivityIndicator color="#fff" size="small" />
+                    ) : (
+                        <Ionicons name="send" size={20} color="#fff" />
+                    )}
+                </TouchableOpacity>
+            </View>
         </KeyboardAvoidingView>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f9fafb' },
-    header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#eee', paddingTop: 50 },
-    backButton: { flexDirection: 'row', alignItems: 'center' },
-    headerTitle: { fontSize: 20, fontWeight: 'bold', marginLeft: 10, color: '#333' },
-    refreshButton: { padding: 8, backgroundColor: '#f0fdf4', borderRadius: 8 },
-    scrollContent: { padding: 20 },
-    section: { marginBottom: 30 },
-    sectionTitle: { fontSize: 14, fontWeight: '600', color: '#666', marginBottom: 15, textTransform: 'uppercase', letterSpacing: 1 },
-    searchContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 12, paddingHorizontal: 12, height: 48, borderColor: '#eee', borderWidth: 1 },
-    searchIcon: { marginRight: 8 },
+    container: { flex: 1 },
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 16,
+        paddingTop: Platform.OS === 'android' ? 40 : 16,
+        paddingBottom: 12,
+        borderBottomWidth: 1,
+        elevation: 2,
+    },
+    chatHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 10,
+        paddingTop: Platform.OS === 'android' ? 40 : 10,
+        paddingBottom: 10,
+        borderBottomWidth: 1,
+        elevation: 2,
+    },
+    headerBtn: { padding: 8 },
+    headerTitle: { fontSize: 20, fontWeight: '700' },
+    headerInfo: { flex: 1, alignItems: 'center' },
+    headerName: { fontSize: 16, fontWeight: '700' },
+    headerStatus: { fontSize: 12 },
+    listContent: { paddingBottom: 100 },
+
+    // Inbox Item
+    threadItem: {
+        flexDirection: 'row',
+        padding: 16,
+        borderBottomWidth: 0.5,
+        alignItems: 'center'
+    },
+    avatar: {
+        width: 50,
+        height: 50,
+        borderRadius: 25,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 16,
+    },
+    avatarText: { color: '#fff', fontSize: 18, fontWeight: '700' },
+    threadContent: { flex: 1 },
+    threadHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+    threadName: { fontSize: 16, fontWeight: '600' },
+    threadTime: { fontSize: 12 },
+    threadPreview: { fontSize: 14, flex: 1 },
+    unreadBadge: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#10b981', marginLeft: 8 },
+
+    // Empty State
+    emptyState: { alignItems: 'center', marginTop: 100, padding: 20 },
+    emptyText: { fontSize: 16, marginTop: 16, marginBottom: 24 },
+    startBtn: { paddingHorizontal: 24, paddingVertical: 12, borderRadius: 24 },
+    startBtnText: { color: '#fff', fontWeight: '600' },
+
+    // FAB
+    fab: {
+        position: 'absolute',
+        bottom: 24,
+        right: 24,
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        justifyContent: 'center',
+        alignItems: 'center',
+        elevation: 5,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.25,
+        shadowRadius: 3.84,
+    },
+
+    // New Chat Styles
+    searchBar: { padding: 16, flexDirection: 'row', alignItems: 'center' },
     searchInput: { flex: 1, fontSize: 16 },
-    userList: { backgroundColor: '#fff', borderRadius: 12, marginTop: 4, borderColor: '#eee', borderWidth: 1, overflow: 'hidden' },
-    userItem: { flexDirection: 'row', alignItems: 'center', padding: 12, borderBottomWidth: 1, borderBottomColor: '#f5f5f5', gap: 12 },
-    userItemSelected: { backgroundColor: '#f0fdf4' },
-    userAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center' },
-    avatarText: { color: '#fff', fontWeight: 'bold', fontSize: 16 },
-    userName: { fontSize: 15, fontWeight: '600', color: '#333' },
-    userRole: { fontSize: 12, color: '#666' },
-    selectedUserCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f0fdf4', padding: 12, borderRadius: 12, marginTop: 12, borderWidth: 1, borderColor: '#008751', gap: 8 },
-    toLabel: { fontSize: 14, fontWeight: '600', color: '#008751' },
-    selectedUserInfo: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    selectedUserName: { fontSize: 15, fontWeight: 'bold', color: '#008751' },
-    messageInputContainer: { flexDirection: 'row', alignItems: 'flex-end', marginTop: 15, gap: 10 },
-    messageInput: { flex: 1, backgroundColor: '#fff', borderRadius: 15, padding: 15, fontSize: 15, minHeight: 50, maxHeight: 150, borderWidth: 1, borderColor: '#eee' },
-    sendButton: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#008751', justifyContent: 'center', alignItems: 'center', elevation: 2 },
-    sendButtonDisabled: { backgroundColor: '#ccc' },
-    messageCard: { backgroundColor: '#fff', borderRadius: 16, padding: 15, marginBottom: 12, elevation: 1, position: 'relative' },
-    messageHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-    messageSender: { fontWeight: 'bold', color: '#333', fontSize: 15 },
-    senderRole: { fontSize: 12, color: '#008751', fontWeight: '500', marginTop: 1 },
-    messageTime: { fontSize: 11, color: '#999' },
-    messageContent: { fontSize: 14, color: '#666', lineHeight: 20 },
-    readDot: { position: 'absolute', top: 15, right: 15, width: 8, height: 8, borderRadius: 4, backgroundColor: '#008751' },
-    emptyState: { alignItems: 'center', padding: 40, marginTop: 20 },
-    emptyStateText: { marginTop: 10, color: '#999', fontSize: 16 },
+    userItem: { flexDirection: 'row', padding: 16, borderBottomWidth: 0.5, alignItems: 'center' },
+    userName: { fontSize: 16, fontWeight: '600' },
+    userRole: { fontSize: 13 },
+
+    // Chat Styles
+    loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+    chatList: { padding: 16 },
+    msgRow: { flexDirection: 'row', marginBottom: 16, maxWidth: '80%' },
+    msgRowMe: { alignSelf: 'flex-end', justifyContent: 'flex-end' },
+    msgRowThem: { alignSelf: 'flex-start' },
+    tinyAvatar: { width: 24, height: 24, borderRadius: 12, justifyContent: 'center', alignItems: 'center', alignSelf: 'flex-end', marginBottom: 4 },
+    tinyAvatarText: { fontSize: 10, fontWeight: '700' },
+    bubble: { padding: 12, borderRadius: 16 },
+    msgText: { fontSize: 15, lineHeight: 20 },
+    msgTime: { fontSize: 10, marginTop: 4, alignSelf: 'flex-end' },
+
+    inputContainer: {
+        flexDirection: 'row',
+        padding: 12,
+        alignItems: 'flex-end',
+        borderTopWidth: 1,
+    },
+    input: {
+        flex: 1,
+        borderRadius: 20,
+        borderWidth: 1,
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        maxHeight: 100,
+        marginRight: 10,
+        fontSize: 15,
+    },
+    sendBtn: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
 });

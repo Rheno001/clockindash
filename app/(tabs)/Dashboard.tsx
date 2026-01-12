@@ -1,33 +1,29 @@
-import React, { useState, useEffect } from "react";
-import {
-    View,
-    Text,
-    StyleSheet,
-    TouchableOpacity,
-    SafeAreaView,
-    StatusBar,
-    Image,
-    ScrollView,
-    Alert,
-    ActivityIndicator,
-    Platform,
-    Switch,
-} from "react-native";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import * as Location from "expo-location";
-import { clockIn, clockOut, getAttendanceStatus, setAuthToken, getStaffAttendance, getCurrentUser } from "@/services/api";
-import { getToken, getUserId } from "@/services/auth";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
+import { clockIn, clockOut, getAttendanceStatus, getCurrentUser, getMyAttendanceMetrics, getStaffAttendance, setAuthToken } from "@/services/api";
+import { getToken, getUserId } from "@/services/auth";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import * as Location from "expo-location";
+import { useRouter } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+    ActivityIndicator,
+    Alert,
+    Dimensions,
+    Modal,
+    SafeAreaView,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Switch,
+    Text,
+    TouchableOpacity,
+    View
+} from "react-native";
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 
-
-interface AttendanceStatus {
-    isClockedIn: boolean;
-    clockInTime?: string;
-    clockOutTime?: string;
-}
 
 interface WorkSummary {
     hoursWorked: number;
@@ -40,38 +36,44 @@ interface WorkSummary {
 
 interface StaffAttendance {
     id: string;
-    user_id: string;
-    user_name?: string;
-    branch_id: string;
-    clock_in_time: string;
-    clock_out_time?: string;
-    status: 'ON_TIME' | 'LATE' | 'ABSENT';
-    is_manual_override?: boolean;
-    override_reason?: string;
+    userId: string;
+    userName?: string;
+    // status: 'ON_TIME' | 'LATE' | 'ABSENT' | 'PRESENT' | 'EARLY_EXIT' | 'ON_LEAVE'; // Updated to match likely backend values
+    status: string;
+    clockIn: string; // Changed from clock_in_time
+    clockOut?: string; // Changed from clock_out_time
+    hoursWorked?: string | number;
+    branch?: string;
 }
 
 export default function DashboardScreen() {
     const router = useRouter();
     const { userRole, logout } = useAuth();
     const { actualTheme, setTheme, colors } = useTheme();
-    const [loading, setLoading] = useState(false);
+    const [actionLoading, setActionLoading] = useState(false);
+    const [isFetching, setIsFetching] = useState(true);
     const [currentTime, setCurrentTime] = useState(new Date());
     const [isClockedIn, setIsClockedIn] = useState(false);
     const [clockInTime, setClockInTime] = useState<string | null>(null);
-    const [userName] = useState("Staff Member");
+    const [userName, setUserName] = useState("Staff Member");
+    const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const [userId, setUserId] = useState<string | null>(null);
     const [workSummary, setWorkSummary] = useState<WorkSummary | null>(null);
+    const [metrics, setMetrics] = useState<any>(null);
 
     // Staff attendance data (for CEO/ME_QC)
     const [staffAttendance, setStaffAttendance] = useState<StaffAttendance[]>([]);
     const [userBranchId, setUserBranchId] = useState<string | null>(null);
     const [loadingStaffData, setLoadingStaffData] = useState(false);
 
-    const fetchData = async () => {
-        if (loading) return;
+    const isAdmin = userRole && ['CEO', 'ME_QC', 'ADMIN'].includes(userRole);
+
+    const fetchData = useCallback(async () => {
+        // Don't check loading here, just fetch.
+        // If we want to prevent double-fetch on mount, useEffect dependency array handles it.
 
         try {
-            setLoading(true);
+            setIsFetching(true);
             const token = await getToken();
             if (!token) {
                 router.replace("/(tabs)/Login");
@@ -86,43 +88,69 @@ export default function DashboardScreen() {
                 setUserId(id);
                 try {
                     const userRes = await getCurrentUser() as any;
-                    const fetchedBId = userRes?.data?.branch_id || userRes?.branch_id;
-                    if (fetchedBId) {
-                        bId = fetchedBId;
-                        setUserBranchId(fetchedBId);
+                    const userData = userRes?.data?.data || userRes?.data || userRes;
+                    if (userData) {
+                        if (userData.name) setUserName(userData.name);
+                        const fetchedBId = userData.branch_id || (userData.branch && (userData.branch.id || userData.branch._id));
+                        if (fetchedBId) {
+                            bId = fetchedBId;
+                            setUserBranchId(fetchedBId);
+                        }
                     }
-                } catch (e) { console.log("User fetch failed"); }
+                } catch (e) {
+                    console.log("User fetch failed", e);
+                }
             }
 
             // 2. Load Attendance Status
             try {
-                const { data } = await getAttendanceStatus() as { data: AttendanceStatus };
-                if (data?.isClockedIn) {
+                const statusRes = await getAttendanceStatus() as any;
+                const statusData = statusRes?.data?.data || statusRes?.data || statusRes;
+                if (statusData?.isClockedIn) {
                     setIsClockedIn(true);
-                    setClockInTime(data?.clockInTime || null);
+                    setClockInTime(statusData?.clockInTime || statusData?.clock_in_time || null);
                 }
-            } catch (e) { console.log("Status fetch failed"); }
+            } catch (e: any) {
+                console.log("Status fetch failed - likely 404 or backend issue", e?.message);
+            }
+
+            // 3. Load Personal Metrics
+            try {
+                const metricsRes = await getMyAttendanceMetrics({ period: '30' }) as any;
+                const metricsData = metricsRes?.data?.data?.summary;
+                if (metricsData) {
+                    setMetrics(metricsData);
+                }
+            } catch (e) {
+                console.log("Metrics fetch failed", e);
+            }
 
             // 3. Load Staff Attendance (if manager)
             const managerRoles = ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'];
             if (userRole && managerRoles.includes(userRole)) {
                 try {
                     setLoadingStaffData(true);
-                    const response = await getStaffAttendance(bId || undefined) as any;
-                    const attendanceList = Array.isArray(response?.data) ? response.data : (response?.data?.data || []);
-                    setStaffAttendance(attendanceList);
-                } catch (e) {
+                    const response = await getStaffAttendance((isAdmin && !userBranchId) ? undefined : (bId || undefined)) as any;
+                    // API returns { data: { records: [...] } } via axios response.data
+                    // Safely extract records, ensure it is an array
+                    const responseBody = response?.data;
+                    const records = Array.isArray(responseBody?.data?.records)
+                        ? responseBody.data.records
+                        : (Array.isArray(responseBody) ? responseBody : []);
+
+                    setStaffAttendance(records);
+                } catch {
                     setStaffAttendance([]);
                 } finally {
                     setLoadingStaffData(false);
                 }
             }
-        } catch (error) {
-            console.error("Dashboard load error:", error);
+        } catch (_) {
+            console.error("Dashboard load error:", _);
         } finally {
-            setLoading(false);
+            setIsFetching(false);
         }
-    };
+    }, [userRole, userBranchId, router, isAdmin]);
 
     useEffect(() => {
         const timer = setInterval(() => {
@@ -133,7 +161,7 @@ export default function DashboardScreen() {
 
     useEffect(() => {
         fetchData();
-    }, [userRole]); // Only re-fetch if role changes or on mount
+    }, [fetchData]); // Only re-fetch if role changes or on mount
 
 
     const getLocation = async () => {
@@ -144,7 +172,7 @@ export default function DashboardScreen() {
                 return null;
             }
             return await Location.getCurrentPositionAsync({});
-        } catch (error) {
+        } catch {
             Alert.alert("Location Error", "Unable to fetch location. Please check your GPS settings.");
             return null;
         }
@@ -177,7 +205,6 @@ export default function DashboardScreen() {
 
         if (currentHour >= 7) return "Available now";
 
-        const minutesUntil7AM = (7 - currentHour - 1) * 60 + (60 - currentMinute);
         return `Available in ${7 - currentHour - 1}h ${60 - currentMinute}m`;
     };
 
@@ -218,11 +245,11 @@ export default function DashboardScreen() {
             return;
         }
 
-        setLoading(true);
+        setActionLoading(true);
         try {
             const location = await getLocation();
             if (!location) {
-                setLoading(false);
+                setActionLoading(false);
                 return;
             }
 
@@ -357,7 +384,7 @@ export default function DashboardScreen() {
             const errorMsg = error?.response?.data?.message || "Operation failed.";
             Alert.alert("❌ Error", errorMsg);
         } finally {
-            setLoading(false);
+            setActionLoading(false);
         }
     };
 
@@ -377,16 +404,6 @@ export default function DashboardScreen() {
             clockOutTime: endTime,
             breakTime: 0
         };
-    };
-
-    const formatWorkSummary = (summary: WorkSummary): string => {
-        let summaryText = `⏱️ Work Summary:\n`;
-        summaryText += `  • Hours Worked: ${summary.hoursWorked}h ${summary.minutesWorked}m\n`;
-        summaryText += `  • Time in Office: ${summary.timeInOffice}`;
-        if (summary.breakTime && summary.breakTime > 0) {
-            summaryText += `\n  • Break Time: ${summary.breakTime}m`;
-        }
-        return summaryText;
     };
 
     const formatTime = (date: Date) => {
@@ -421,31 +438,196 @@ export default function DashboardScreen() {
         );
     };
 
-    const isAdmin = userRole && ['CEO', 'ME_QC', 'ADMIN'].includes(userRole);
-
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
             <StatusBar barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"} backgroundColor={colors.background} />
-
-            {/* Formal Header */}
             <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-                <View>
-                    <Text style={[styles.headerTitle, { color: colors.text }]}>Dashboard</Text>
-                    <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>{formatDate(currentTime)}</Text>
-                    {userId && (
-                        <Text style={[styles.userIdText, { color: colors.textSecondary }]}>ID: {userId}</Text>
-                    )}
-                </View>
-                <TouchableOpacity style={styles.userInfo} onPress={handleLogout} activeOpacity={0.7}>
-                    <View style={styles.userTextContainer}>
-                        <Text style={[styles.userName, { color: colors.text }]}>{userName}</Text>
-                        <Text style={styles.userRole}>{userRole === 'DEPARTMENT_HEAD' ? 'Dept Head' : userRole || "Employee"}</Text>
+                <View style={styles.headerLeft}>
+                    <TouchableOpacity
+                        style={[styles.menuButton, { backgroundColor: colors.background }]}
+                        onPress={() => setIsDrawerOpen(true)}
+                    >
+                        <Ionicons name="menu-outline" size={24} color={colors.text} />
+                    </TouchableOpacity>
+                    <View style={styles.headerTextContainer}>
+                        <Text style={[styles.headerTitle, { color: colors.text }]}>Workplace</Text>
+                        <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>{formatDate(currentTime)}</Text>
                     </View>
-                    <View style={styles.avatarContainer}>
-                        <Text style={styles.avatarText}>{userName.charAt(0)}</Text>
+                </View>
+                <TouchableOpacity style={styles.headerRight} onPress={() => setIsDrawerOpen(true)}>
+                    <View style={[styles.miniAvatar, { backgroundColor: colors.primary }]}>
+                        <Text style={styles.miniAvatarText}>{userName.charAt(0)}</Text>
                     </View>
                 </TouchableOpacity>
             </View>
+
+            {/* Sidebar Drawer Modal */}
+            <Modal
+                visible={isDrawerOpen}
+                animationType="fade"
+                transparent={true}
+                onRequestClose={() => setIsDrawerOpen(false)}
+            >
+                <View style={styles.drawerOverlay}>
+                    <View style={[styles.drawerContent, { backgroundColor: colors.card }]}>
+                        {/* Drawer Header - User Info */}
+                        <View style={[styles.drawerHeader, { borderBottomColor: colors.border }]}>
+                            <View style={[styles.largeAvatar, { backgroundColor: colors.primary }]}>
+                                <Text style={styles.largeAvatarText}>{userName.charAt(0)}</Text>
+                            </View>
+                            <View style={styles.drawerUserText}>
+                                <Text style={[styles.drawerUserName, { color: colors.text }]}>{userName}</Text>
+                                <Text style={styles.drawerUserRole}>{userRole === 'DEPARTMENT_HEAD' ? 'Dept Head' : userRole || "Employee"}</Text>
+                                {userId && (
+                                    <Text style={[styles.drawerUserId, { color: colors.textSecondary }]}>ID: {userId}</Text>
+                                )}
+                            </View>
+                        </View>
+
+                        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.drawerScrollable}>
+                            <Text style={styles.drawerSectionHeader}>QUICK ACCESS</Text>
+
+                            {/* Quick Access Items */}
+                            <View style={styles.drawerList}>
+                                {userRole && ['CEO', 'ME_QC', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD', 'GENERAL_STAFF'].includes(userRole) && (
+                                    <TouchableOpacity
+                                        style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                        onPress={() => { setIsDrawerOpen(false); router.push("/manage-tickets"); }}
+                                    >
+                                        <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                            <MaterialCommunityIcons name="ticket-confirmation-outline" size={20} color={colors.textSecondary} />
+                                        </View>
+                                        <Text style={[styles.drawerItemText, { color: colors.text }]}>Ticket Management</Text>
+                                    </TouchableOpacity>
+                                )}
+
+                                {userRole && ['CEO', 'ME_QC'].includes(userRole) && (
+                                    <TouchableOpacity
+                                        style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                        onPress={() => { setIsDrawerOpen(false); router.push("/manage-attendance"); }}
+                                    >
+                                        <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                            <MaterialCommunityIcons name="clock-check-outline" size={20} color={colors.textSecondary} />
+                                        </View>
+                                        <Text style={[styles.drawerItemText, { color: colors.text }]}>Attendance Mgmt</Text>
+                                    </TouchableOpacity>
+                                )}
+
+                                <TouchableOpacity
+                                    style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                    onPress={() => { setIsDrawerOpen(false); router.push("/manage-messages"); }}
+                                >
+                                    <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                        <MaterialCommunityIcons name="message-text-outline" size={20} color={colors.textSecondary} />
+                                    </View>
+                                    <Text style={[styles.drawerItemText, { color: colors.text }]}>Messages</Text>
+                                    <View style={styles.badgeMini}>
+                                        <Text style={styles.badgeMiniText}>1</Text>
+                                    </View>
+                                </TouchableOpacity>
+
+                                {!userRole || !['CEO', 'ME_QC'].includes(userRole) && (
+                                    <TouchableOpacity
+                                        style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                        onPress={() => { setIsDrawerOpen(false); router.push("/leave-request"); }}
+                                    >
+                                        <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                            <MaterialCommunityIcons name="calendar-clock" size={20} color={colors.textSecondary} />
+                                        </View>
+                                        <Text style={[styles.drawerItemText, { color: colors.text }]}>Permissions</Text>
+                                    </TouchableOpacity>
+                                )}
+
+                                <TouchableOpacity style={[styles.drawerItem, { borderBottomColor: colors.border }]}>
+                                    <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                        <MaterialCommunityIcons name="file-document-outline" size={20} color={colors.textSecondary} />
+                                    </View>
+                                    <Text style={[styles.drawerItemText, { color: colors.text }]}>My Reports</Text>
+                                </TouchableOpacity>
+
+                                <View style={[styles.drawerItem, { borderBottomColor: colors.border }]}>
+                                    <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f0f0f0' }]}>
+                                        <Ionicons name={actualTheme === 'dark' ? "moon" : "sunny"} size={20} color={actualTheme === 'dark' ? "#fff" : "#ff9500"} />
+                                    </View>
+                                    <Text style={[styles.drawerItemText, { color: colors.text }]}>Dark Mode</Text>
+                                    <Switch
+                                        trackColor={{ false: "#767577", true: "#008751" }}
+                                        thumbColor={"#f4f3f4"}
+                                        ios_backgroundColor="#3e3e3e"
+                                        onValueChange={(val) => setTheme(val ? 'dark' : 'light')}
+                                        value={actualTheme === 'dark'}
+                                    />
+                                </View>
+                            </View>
+
+                            {userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD', 'ADMIN'].includes(userRole) && (
+                                <>
+                                    <Text style={styles.drawerSectionHeader}>MANAGEMENT</Text>
+                                    <View style={styles.drawerList}>
+                                        {['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole) && (
+                                            <TouchableOpacity
+                                                style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                                onPress={() => { setIsDrawerOpen(false); router.push("/manage-leaves"); }}
+                                            >
+                                                <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                                    <MaterialCommunityIcons name="calendar-check" size={20} color="#008751" />
+                                                </View>
+                                                <Text style={[styles.drawerItemText, { color: '#008751', fontWeight: '600' }]}>Manage Permissions</Text>
+                                            </TouchableOpacity>
+                                        )}
+
+                                        {isAdmin && (
+                                            <>
+                                                <TouchableOpacity
+                                                    style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                                    onPress={() => { setIsDrawerOpen(false); router.push("/manage-departments"); }}
+                                                >
+                                                    <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                                        <MaterialCommunityIcons name="domain" size={20} color={colors.textSecondary} />
+                                                    </View>
+                                                    <Text style={[styles.drawerItemText, { color: colors.text }]}>Department Control</Text>
+                                                </TouchableOpacity>
+
+                                                <TouchableOpacity
+                                                    style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                                    onPress={() => { setIsDrawerOpen(false); router.push("/manage-branches"); }}
+                                                >
+                                                    <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                                        <MaterialCommunityIcons name="office-building" size={20} color={colors.textSecondary} />
+                                                    </View>
+                                                    <Text style={[styles.drawerItemText, { color: colors.text }]}>Branch Management</Text>
+                                                </TouchableOpacity>
+                                            </>
+                                        )}
+                                    </View>
+                                </>
+                            )}
+
+                            <Text style={styles.drawerSectionHeader}>SYSTEM</Text>
+                            <View style={styles.drawerList}>
+                                <TouchableOpacity
+                                    style={styles.drawerItem}
+                                    onPress={() => { setIsDrawerOpen(false); handleLogout(); }}
+                                >
+                                    <View style={[styles.drawerIconBox, { backgroundColor: '#fee2e2' }]}>
+                                        <Ionicons name="log-out-outline" size={20} color="#dc2626" />
+                                    </View>
+                                    <Text style={[styles.drawerItemText, { color: '#dc2626' }]}>Logout</Text>
+                                </TouchableOpacity>
+                            </View>
+                        </ScrollView>
+
+                        <View style={[styles.drawerFooter, { borderTopColor: colors.border }]}>
+                            <Text style={[styles.footerVersion, { color: colors.textSecondary }]}>URNI Workplace v1.2.0</Text>
+                        </View>
+                    </View>
+                    <TouchableOpacity
+                        style={styles.drawerCloseArea}
+                        activeOpacity={1}
+                        onPress={() => setIsDrawerOpen(false)}
+                    />
+                </View>
+            </Modal >
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
@@ -458,165 +640,206 @@ export default function DashboardScreen() {
                     <View style={styles.sectionContainer}>
                         <Text style={styles.sectionHeader}>ATTENDANCE</Text>
                         <View style={[styles.attendanceCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                            <View style={styles.attendanceRow}>
-                                <View>
-                                    <Text style={[styles.timeDisplay, { color: colors.text }]}>{formatTime(currentTime)}</Text>
-                                    <Text style={styles.statusLabel}>
-                                        Status: <Text style={isClockedIn ? styles.textGreen : styles.textRed}>
-                                            {isClockedIn ? "Active" : "Inactive"}
-                                        </Text>
-                                    </Text>
+                            {isFetching ? (
+                                <View style={{ padding: 20, alignItems: 'center', justifyContent: 'center' }}>
+                                    <ActivityIndicator size="small" color={colors.primary} />
+                                    <Text style={{ marginTop: 10, color: colors.textSecondary, fontSize: 12 }}>Updating status...</Text>
                                 </View>
-                                <TouchableOpacity
-                                    style={[
-                                        styles.actionButton,
-                                        isClockedIn ? (canClockOut() ? styles.btnOutlineRed : styles.btnDisabledRed) : (canClockIn() ? styles.btnSolidGreen : styles.btnDisabledGreen),
-                                        loading && styles.btnDisabled,
-                                        (isClockedIn && !canClockOut()) && styles.btnDisabled,
-                                        (!isClockedIn && !canClockIn()) && styles.btnDisabled
-                                    ]}
-                                    onPress={handleAttendanceAction}
-                                    disabled={loading || (!isClockedIn && !canClockIn()) || (isClockedIn && !canClockOut())}
-                                >
-                                    {loading ? (
-                                        <ActivityIndicator color={isClockedIn ? "#dc2626" : "#fff"} />
-                                    ) : (
-                                        <Text style={[
-                                            styles.btnText,
-                                            isClockedIn ? styles.textRed : styles.textWhite
-                                        ]}>
-                                            {isClockedIn ? "Clock Out" : "Clock In"}
-                                        </Text>
-                                    )}
-                                </TouchableOpacity>
-                            </View>
-
-                            {/* Time Restriction Indicator */}
-                            <View style={styles.timeRestrictionContainer}>
-                                {!isClockedIn && !canClockIn() ? (
-                                    <View style={styles.restrictionAlert}>
-                                        <Ionicons name="lock-closed-outline" size={14} color="#dc2626" />
-                                        <Text style={styles.restrictionText}>
-                                            ⏰ Clock in available from 7:00 AM
-                                        </Text>
-                                    </View>
-                                ) : isClockedIn && !canClockOut() ? (
-                                    <View style={styles.restrictionAlert}>
-                                        <Ionicons name="lock-closed-outline" size={14} color="#dc2626" />
-                                        <Text style={styles.restrictionText}>
-                                            ⏰ Clock out window closed (ends at 6:00 PM)
-                                        </Text>
-                                    </View>
-                                ) : null}
-                            </View>
-
-                            {isClockedIn && clockInTime && (
-                                <View style={styles.clockDetailsSection}>
-                                    <View style={styles.clockInfoContainer}>
-                                        <Ionicons name="time-outline" size={16} color="#666" />
-                                        <Text style={styles.clockInfoText}>
-                                            Started shift at {formatTime(new Date(clockInTime))}
-                                        </Text>
-                                    </View>
-
-                                    {/* Work Summary Section */}
-                                    <View style={[styles.workSummaryContainer, { backgroundColor: colors.successBackground }]}>
-                                        <Text style={[styles.workSummaryTitle, { color: actualTheme === 'dark' ? '#34D399' : '#065f46' }]}>📊 Work Summary</Text>
-
-                                        <View style={styles.summaryRow}>
-                                            <View style={styles.summaryItem}>
-                                                <Text style={styles.summaryLabel}>⏱️ Time in Office</Text>
-                                                <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                    {clockInTime ? (() => {
-                                                        const inTime = new Date(clockInTime);
-                                                        const now = new Date();
-                                                        const diffMins = Math.floor((now.getTime() - inTime.getTime()) / 60000);
-                                                        const hours = Math.floor(diffMins / 60);
-                                                        const mins = diffMins % 60;
-                                                        return `${hours}h ${mins}m`;
-                                                    })() : "N/A"}
+                            ) : (
+                                <>
+                                    <View style={styles.attendanceRow}>
+                                        <View>
+                                            <Text style={[styles.timeDisplay, { color: colors.text }]}>{formatTime(currentTime)}</Text>
+                                            <Text style={styles.statusLabel}>
+                                                Status: <Text style={isClockedIn ? styles.textGreen : styles.textRed}>
+                                                    {isClockedIn ? "Active" : "Inactive"}
                                                 </Text>
-                                            </View>
-
-                                            <View style={styles.summaryItem}>
-                                                <Text style={styles.summaryLabel}>🏢 Current Status</Text>
-                                                <Text style={[styles.summaryValue, styles.textGreen]}>
-                                                    Clocked In
-                                                </Text>
-                                            </View>
-                                        </View>
-
-                                        <View style={styles.summaryRow}>
-                                            <View style={styles.summaryItem}>
-                                                <Text style={styles.summaryLabel}>🕐 Clock In Time</Text>
-                                                <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                    {formatTime(new Date(clockInTime))}
-                                                </Text>
-                                            </View>
-
-                                            <View style={styles.summaryItem}>
-                                                <Text style={styles.summaryLabel}>📅 Today&apos;s Date</Text>
-                                                <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                    {currentTime.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                                                </Text>
-                                            </View>
-                                        </View>
-                                    </View>
-                                </View>
-                            )}
-
-                            {!isClockedIn && workSummary && (
-                                <View style={[styles.completedSummaryContainer, { backgroundColor: colors.infoBackground }]}>
-                                    <Text style={[styles.completedSummaryTitle, { color: actualTheme === 'dark' ? '#60a5fa' : '#0c4a6e' }]}>✅ Last Shift Summary</Text>
-
-                                    <View style={styles.summaryRow}>
-                                        <View style={styles.summaryItem}>
-                                            <Text style={styles.summaryLabel}>⏱️ Hours Worked</Text>
-                                            <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                {workSummary.hoursWorked}h {workSummary.minutesWorked}m
                                             </Text>
                                         </View>
-
-                                        <View style={styles.summaryItem}>
-                                            <Text style={styles.summaryLabel}>🏢 Time in Office</Text>
-                                            <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                {workSummary.timeInOffice}
-                                            </Text>
-                                        </View>
+                                        <TouchableOpacity
+                                            style={[
+                                                styles.actionButton,
+                                                isClockedIn ? (canClockOut() ? styles.btnOutlineRed : styles.btnDisabledRed) : (canClockIn() ? styles.btnSolidGreen : styles.btnDisabledGreen),
+                                                actionLoading && styles.btnDisabled,
+                                                (isClockedIn && !canClockOut()) && styles.btnDisabled,
+                                                (!isClockedIn && !canClockIn()) && styles.btnDisabled
+                                            ]}
+                                            onPress={handleAttendanceAction}
+                                            disabled={actionLoading || (!isClockedIn && !canClockIn()) || (isClockedIn && !canClockOut())}
+                                        >
+                                            {actionLoading ? (
+                                                <ActivityIndicator color={isClockedIn ? "#dc2626" : "#fff"} />
+                                            ) : (
+                                                <Text style={[
+                                                    styles.btnText,
+                                                    isClockedIn ? styles.textRed : styles.textWhite
+                                                ]}>
+                                                    {isClockedIn ? "Clock Out" : "Clock In"}
+                                                </Text>
+                                            )}
+                                        </TouchableOpacity>
                                     </View>
 
-                                    {workSummary.clockInTime && workSummary.clockOutTime && (
-                                        <View style={styles.summaryRow}>
-                                            <View style={styles.summaryItem}>
-                                                <Text style={styles.summaryLabel}>🕐 Clock In</Text>
-                                                <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                    {formatTime(new Date(workSummary.clockInTime))}
+                                    {/* Time Restriction Indicator */}
+                                    <View style={styles.timeRestrictionContainer}>
+                                        {!isClockedIn && !canClockIn() ? (
+                                            <View style={styles.restrictionAlert}>
+                                                <Ionicons name="lock-closed-outline" size={14} color="#dc2626" />
+                                                <Text style={styles.restrictionText}>
+                                                    ⏰ Clock in available from 7:00 AM
+                                                </Text>
+                                            </View>
+                                        ) : isClockedIn && !canClockOut() ? (
+                                            <View style={styles.restrictionAlert}>
+                                                <Ionicons name="lock-closed-outline" size={14} color="#dc2626" />
+                                                <Text style={styles.restrictionText}>
+                                                    ⏰ Clock out window closed (ends at 6:00 PM)
+                                                </Text>
+                                            </View>
+                                        ) : null}
+                                    </View>
+
+                                    {isClockedIn && clockInTime && (
+                                        <View style={styles.clockDetailsSection}>
+                                            <View style={styles.clockInfoContainer}>
+                                                <Ionicons name="time-outline" size={16} color="#666" />
+                                                <Text style={styles.clockInfoText}>
+                                                    Started shift at {formatTime(new Date(clockInTime))}
                                                 </Text>
                                             </View>
 
-                                            <View style={styles.summaryItem}>
-                                                <Text style={styles.summaryLabel}>🕔 Clock Out</Text>
-                                                <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                    {formatTime(new Date(workSummary.clockOutTime))}
-                                                </Text>
+                                            {/* Work Summary Section */}
+                                            <View style={[styles.workSummaryContainer, { backgroundColor: colors.successBackground }]}>
+                                                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+                                                    <MaterialCommunityIcons name="chart-box-outline" size={18} color={actualTheme === 'dark' ? '#34D399' : '#065f46'} style={{ marginRight: 6 }} />
+                                                    <Text style={[styles.workSummaryTitle, { marginBottom: 0, color: actualTheme === 'dark' ? '#34D399' : '#065f46' }]}>Work Summary</Text>
+                                                </View>
+
+                                                <View style={styles.summaryRow}>
+                                                    <View style={styles.summaryItem}>
+                                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                                                            <MaterialCommunityIcons name="clock-time-eight-outline" size={12} color="#6b7280" style={{ marginRight: 4 }} />
+                                                            <Text style={styles.summaryLabel}>Time in Office</Text>
+                                                        </View>
+                                                        <Text style={[styles.summaryValue, { color: colors.text }]}>
+                                                            {clockInTime ? (() => {
+                                                                const inTime = new Date(clockInTime);
+                                                                const now = new Date();
+                                                                const diffMins = Math.floor((now.getTime() - inTime.getTime()) / 60000);
+                                                                const hours = Math.floor(diffMins / 60);
+                                                                const mins = diffMins % 60;
+                                                                return `${hours}h ${mins}m`;
+                                                            })() : "N/A"}
+                                                        </Text>
+                                                    </View>
+
+                                                    <View style={styles.summaryItem}>
+                                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                                                            <MaterialCommunityIcons name="checkbox-marked-circle-outline" size={12} color="#6b7280" style={{ marginRight: 4 }} />
+                                                            <Text style={styles.summaryLabel}>Current Status</Text>
+                                                        </View>
+                                                        <Text style={[styles.summaryValue, styles.textGreen]}>
+                                                            Clocked In
+                                                        </Text>
+                                                    </View>
+                                                </View>
+
+                                                <View style={styles.summaryRow}>
+                                                    <View style={styles.summaryItem}>
+                                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                                                            <MaterialCommunityIcons name="login-variant" size={12} color="#6b7280" style={{ marginRight: 4 }} />
+                                                            <Text style={styles.summaryLabel}>Clock In Time</Text>
+                                                        </View>
+                                                        <Text style={[styles.summaryValue, { color: colors.text }]}>
+                                                            {formatTime(new Date(clockInTime))}
+                                                        </Text>
+                                                    </View>
+
+                                                    <View style={styles.summaryItem}>
+                                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                                                            <MaterialCommunityIcons name="calendar-today" size={12} color="#6b7280" style={{ marginRight: 4 }} />
+                                                            <Text style={styles.summaryLabel}>Today&apos;s Date</Text>
+                                                        </View>
+                                                        <Text style={[styles.summaryValue, { color: colors.text }]}>
+                                                            {currentTime.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                                        </Text>
+                                                    </View>
+                                                </View>
                                             </View>
                                         </View>
                                     )}
-                                </View>
+
+                                    {!isClockedIn && workSummary && (
+                                        <View style={[styles.completedSummaryContainer, { backgroundColor: colors.infoBackground }]}>
+                                            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+                                                <MaterialCommunityIcons name="check-circle-outline" size={18} color={actualTheme === 'dark' ? '#60a5fa' : '#0c4a6e'} style={{ marginRight: 6 }} />
+                                                <Text style={[styles.completedSummaryTitle, { marginBottom: 0, color: actualTheme === 'dark' ? '#60a5fa' : '#0c4a6e' }]}>Last Shift Summary</Text>
+                                            </View>
+
+                                            <View style={styles.summaryRow}>
+                                                <View style={styles.summaryItem}>
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                                                        <MaterialCommunityIcons name="timer-sand" size={12} color="#6b7280" style={{ marginRight: 4 }} />
+                                                        <Text style={styles.summaryLabel}>Hours Worked</Text>
+                                                    </View>
+                                                    <Text style={[styles.summaryValue, { color: colors.text }]}>
+                                                        {workSummary.hoursWorked}h {workSummary.minutesWorked}m
+                                                    </Text>
+                                                </View>
+
+                                                <View style={styles.summaryItem}>
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                                                        <MaterialCommunityIcons name="office-building" size={12} color="#6b7280" style={{ marginRight: 4 }} />
+                                                        <Text style={styles.summaryLabel}>Time in Office</Text>
+                                                    </View>
+                                                    <Text style={[styles.summaryValue, { color: colors.text }]}>
+                                                        {workSummary.timeInOffice}
+                                                    </Text>
+                                                </View>
+                                            </View>
+
+                                            {workSummary.clockInTime && workSummary.clockOutTime && (
+                                                <View style={styles.summaryRow}>
+                                                    <View style={styles.summaryItem}>
+                                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                                                            <MaterialCommunityIcons name="login" size={12} color="#6b7280" style={{ marginRight: 4 }} />
+                                                            <Text style={styles.summaryLabel}>Clock In</Text>
+                                                        </View>
+                                                        <Text style={[styles.summaryValue, { color: colors.text }]}>
+                                                            {formatTime(new Date(workSummary.clockInTime))}
+                                                        </Text>
+                                                    </View>
+
+                                                    <View style={styles.summaryItem}>
+                                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                                                            <MaterialCommunityIcons name="logout" size={12} color="#6b7280" style={{ marginRight: 4 }} />
+                                                            <Text style={styles.summaryLabel}>Clock Out</Text>
+                                                        </View>
+                                                        <Text style={[styles.summaryValue, { color: colors.text }]}>
+                                                            {formatTime(new Date(workSummary.clockOutTime))}
+                                                        </Text>
+                                                    </View>
+                                                </View>
+                                            )}
+                                        </View>
+                                    )}
+                                </>
                             )}
                         </View>
                     </View>
                 )}
 
-                {/* Staff Activity Summary - For Managers Only */}
+                {/* Staff Activity Summary - For Managers & CEO */}
                 {userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole) && (
                     <View style={styles.sectionContainer}>
-                        <Text style={styles.sectionHeader}>STAFF ACTIVITY SUMMARY</Text>
+                        <Text style={styles.sectionHeader}>
+                            {userRole === 'CEO' ? "ORGANIZATION ATTENDANCE REPORT" : "STAFF ACTIVITY SUMMARY"}
+                        </Text>
 
                         {loadingStaffData ? (
                             <View style={styles.loadingContainer}>
                                 <ActivityIndicator size="large" color="#3b82f6" />
-                                <Text style={styles.loadingText}>Loading staff attendance...</Text>
+                                <Text style={styles.loadingText}>Loading report...</Text>
                             </View>
                         ) : staffAttendance.length === 0 ? (
                             <View style={styles.emptyContainer}>
@@ -624,91 +847,83 @@ export default function DashboardScreen() {
                             </View>
                         ) : (
                             <>
-                                {/* Late Arrivals Card */}
-                                <View style={[styles.activityCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                                    <View style={styles.activityCardHeader}>
-                                        <Ionicons name="alert-circle-outline" size={20} color="#dc2626" />
-                                        <Text style={[styles.activityCardTitle, { color: colors.text }]}>Late Arrivals</Text>
-                                        <View style={styles.badgeRed}>
-                                            <Text style={styles.badgeText}>
-                                                {staffAttendance.filter(s => s.status === 'LATE').length}
-                                            </Text>
+                                {/* CEO / Super View: Comprehensive List */}
+                                <View style={[styles.activityCard, { backgroundColor: colors.card, borderColor: colors.border, padding: 0 }]}>
+                                    <View style={[styles.activityCardHeader, { padding: 15, paddingBottom: 10 }]}>
+                                        <Ionicons name="people-outline" size={20} color={colors.primary} />
+                                        <Text style={[styles.activityCardTitle, { color: colors.text }]}>Today&apos;s Attendance</Text>
+                                        <View style={[styles.badgeMini, { backgroundColor: colors.primary }]}>
+                                            <Text style={styles.badgeMiniText}>{staffAttendance.length}</Text>
                                         </View>
                                     </View>
 
-                                    {staffAttendance.filter(s => s.status === 'LATE').length > 0 ? (
-                                        <View style={styles.activityList}>
-                                            {staffAttendance.filter(s => s.status === 'LATE').map((staff, idx) => {
-                                                const clockInDate = new Date(staff.clock_in_time);
-                                                const lateBy = clockInDate.getHours() === 7
-                                                    ? (clockInDate.getMinutes())
-                                                    : ((clockInDate.getHours() - 7) * 60 + clockInDate.getMinutes());
+                                    {/* List Items */}
+                                    {staffAttendance.map((staff, idx) => {
+                                        // Handle formatting
+                                        const cin = staff.clockIn ? new Date(staff.clockIn) : null;
+                                        const cout = staff.clockOut ? new Date(staff.clockOut) : null;
+                                        const isLate = staff.status === 'LATE';
 
-                                                return (
-                                                    <View key={idx} style={styles.activityItem}>
-                                                        <View style={styles.staffInfo}>
-                                                            <View style={styles.statusBadgeLate}>
-                                                                <Text style={styles.badgeDot}>●</Text>
-                                                            </View>
-                                                            <View style={styles.staffDetails}>
-                                                                <Text style={[styles.staffName, { color: colors.text }]}>{staff.user_name || 'Staff Member'}</Text>
-                                                                <Text style={styles.staffTime}>
-                                                                    Clocked in at {formatTime(clockInDate)}
-                                                                </Text>
-                                                                <Text style={styles.lateInfo}>
-                                                                    ⏰ Late by {lateBy} minutes
-                                                                </Text>
-                                                            </View>
-                                                        </View>
+                                        return (
+                                            <View key={idx} style={[styles.activityItem, { borderBottomColor: colors.border, paddingHorizontal: 15 }]}>
+                                                <View style={styles.staffInfo}>
+                                                    <View style={[styles.statusBadgeLate, { backgroundColor: isLate ? '#dc2626' : '#10b981' }]}>
+                                                        <Text style={styles.badgeDot}>●</Text>
                                                     </View>
-                                                );
-                                            })}
-                                        </View>
-                                    ) : (
-                                        <Text style={styles.noDataText}>No late arrivals today ✓</Text>
-                                    )}
+                                                    <View style={styles.staffDetails}>
+                                                        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                                            <Text style={[styles.staffName, { color: colors.text }]}>{staff.userName || 'Staff'}</Text>
+                                                            <Text style={{ fontSize: 10, color: colors.textSecondary }}>{staff.branch || ''}</Text>
+                                                        </View>
+
+                                                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+                                                            <Text style={styles.staffTime}>
+                                                                In: {cin ? formatTime(cin) : '--:--'}
+                                                            </Text>
+                                                            {cout && (
+                                                                <Text style={styles.staffTime}>
+                                                                    Out: {formatTime(cout)}
+                                                                </Text>
+                                                            )}
+                                                            {!cout && (
+                                                                <Text style={[styles.staffTime, { color: '#d97706' }]}>Active</Text>
+                                                            )}
+                                                        </View>
+
+                                                        {isLate && (
+                                                            <Text style={styles.lateInfo}>
+                                                                Running Late
+                                                            </Text>
+                                                        )}
+                                                    </View>
+                                                </View>
+                                            </View>
+                                        );
+                                    })}
                                 </View>
 
-                                {/* Hours Summary Card */}
+                                {/* Stats Summary Implementation */}
                                 <View style={[styles.activityCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
                                     <View style={styles.activityCardHeader}>
-                                        <Ionicons name="time-outline" size={20} color="#3b82f6" />
-                                        <Text style={[styles.activityCardTitle, { color: colors.text }]}>Hours In Office</Text>
+                                        <Ionicons name="stats-chart-outline" size={20} color="#3b82f6" />
+                                        <Text style={[styles.activityCardTitle, { color: colors.text }]}>Daily Stats</Text>
                                     </View>
 
                                     <View style={styles.hoursSummary}>
                                         <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
-                                            <Text style={styles.statsLabel}>Average Hours</Text>
-                                            <Text style={styles.statsValue}>
-                                                {staffAttendance.length > 0 ? (
-                                                    (() => {
-                                                        const totalHours = staffAttendance.reduce((sum, staff) => {
-                                                            if (staff.clock_out_time) {
-                                                                const clockIn = new Date(staff.clock_in_time);
-                                                                const clockOut = new Date(staff.clock_out_time);
-                                                                const diff = (clockOut.getTime() - clockIn.getTime()) / (1000 * 60 * 60);
-                                                                return sum + diff;
-                                                            }
-                                                            return sum;
-                                                        }, 0);
-                                                        const avgHours = (totalHours / staffAttendance.filter(s => s.clock_out_time).length).toFixed(1);
-                                                        return `${avgHours}h`;
-                                                    })()
-                                                ) : '0h'}
+                                            <Text style={styles.statsLabel}>Total Staff</Text>
+                                            <Text style={styles.statsValue}>{staffAttendance.length}</Text>
+                                        </View>
+                                        <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
+                                            <Text style={styles.statsLabel}>Late</Text>
+                                            <Text style={[styles.statsValue, { color: '#dc2626' }]}>
+                                                {staffAttendance.filter(s => s.status === 'LATE').length}
                                             </Text>
                                         </View>
-
                                         <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
-                                            <Text style={styles.statsLabel}>Currently In</Text>
-                                            <Text style={styles.statsValue}>
-                                                {staffAttendance.filter(s => !s.clock_out_time).length} staff
-                                            </Text>
-                                        </View>
-
-                                        <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
-                                            <Text style={styles.statsLabel}>Clocked Out</Text>
-                                            <Text style={styles.statsValue}>
-                                                {staffAttendance.filter(s => s.clock_out_time).length} staff
+                                            <Text style={styles.statsLabel}>Active</Text>
+                                            <Text style={[styles.statsValue, { color: '#059669' }]}>
+                                                {staffAttendance.filter(s => !s.clockOut).length}
                                             </Text>
                                         </View>
                                     </View>
@@ -723,22 +938,23 @@ export default function DashboardScreen() {
                     <Text style={styles.sectionHeader}>PERFORMANCE METRICS</Text>
                     <View style={styles.gridContainer}>
                         <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                            <Text style={[styles.metricValue, { color: colors.text }]}>22</Text>
+                            <Text style={[styles.metricValue, { color: colors.text }]}>{metrics ? metrics.totalDays : '-'}</Text>
                             <Text style={styles.metricLabel}>Days Present</Text>
                             <View style={[styles.indicatorBar, { backgroundColor: '#10b981', width: '80%' }]} />
                         </View>
                         <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                            <Text style={[styles.metricValue, { color: colors.text }]}>98%</Text>
+                            <Text style={[styles.metricValue, { color: colors.text }]}>{metrics ? metrics.attendanceRate : '-'}</Text>
                             <Text style={styles.metricLabel}>Punctuality</Text>
-                            <View style={[styles.indicatorBar, { backgroundColor: '#3b82f6', width: '98%' }]} />
+                            <View style={[styles.indicatorBar, { backgroundColor: '#3b82f6', width: metrics ? metrics.attendanceRate : '0%' }]} />
                         </View>
                         {!userRole || !['CEO', 'ME_QC'].includes(userRole) && (
                             <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                                <Text style={[styles.metricValue, { color: colors.text }]}>12</Text>
-                                <Text style={styles.metricLabel}>Leave Balance</Text>
+                                <Text style={[styles.metricValue, { color: colors.text }]}>{metrics ? metrics.onLeaveDays : '-'}</Text>
+                                <Text style={styles.metricLabel}>Days On Leave</Text>
                                 <View style={[styles.indicatorBar, { backgroundColor: '#f59e0b', width: '40%' }]} />
                             </View>
                         )}
+
                         <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
                             <Text style={[styles.metricValue, { color: colors.text }]}>0</Text>
                             <Text style={styles.metricLabel}>Pending Issues</Text>
@@ -746,166 +962,10 @@ export default function DashboardScreen() {
                         </View>
                     </View>
                 </View>
-                <View style={styles.sectionContainer}>
-                    <Text style={styles.sectionHeader}>QUICK ACCESS</Text>
-                    <View style={[styles.listContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                        {/* Hide Ticket Management for GENERAL_STAFF */}
-                        {userRole && ['CEO', 'ME_QC', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole) && (
-                            <TouchableOpacity
-                                style={[styles.listItem, { borderBottomColor: colors.border }]}
-                                onPress={() => router.push("/manage-tickets")}
-                            >
-                                <View style={[styles.listIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                    <MaterialCommunityIcons name="ticket-confirmation-outline" size={22} color={colors.textSecondary} />
-                                </View>
-                                <Text style={[styles.listItemText, { color: colors.text }]}>Ticket Management</Text>
-                                <Ionicons name="chevron-forward" size={20} color={colors.icon} />
-                            </TouchableOpacity>
-                        )}
-
-                        {/* Attendance Management - CEO and ME_QC Only */}
-                        {userRole && ['CEO', 'ME_QC'].includes(userRole) && (
-                            <TouchableOpacity
-                                style={[styles.listItem, { borderBottomColor: colors.border }]}
-                                onPress={() => router.push("/manage-attendance")}
-                            >
-                                <View style={[styles.listIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                    <MaterialCommunityIcons name="clock-check-outline" size={22} color={colors.textSecondary} />
-                                </View>
-                                <Text style={[styles.listItemText, { color: colors.text }]}>Attendance Management</Text>
-                                <Ionicons name="chevron-forward" size={20} color={colors.icon} />
-                            </TouchableOpacity>
-                        )}
-
-                        <TouchableOpacity
-                            style={[styles.listItem, { borderBottomColor: colors.border }]}
-                            onPress={() => router.push("/manage-messages")}
-                        >
-                            <View style={[styles.listIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                <MaterialCommunityIcons name="message-text-outline" size={22} color={colors.textSecondary} />
-                            </View>
-                            <Text style={[styles.listItemText, { color: colors.text }]}>Messages</Text>
-                            <View style={styles.badgeMini}>
-                                <Text style={styles.badgeMiniText}>1</Text>
-                            </View>
-                            <Ionicons name="chevron-forward" size={20} color={colors.icon} />
-                        </TouchableOpacity>
-
-                        {!userRole || !['CEO', 'ME_QC'].includes(userRole) && (
-                            <TouchableOpacity
-                                style={[styles.listItem, { borderBottomColor: colors.border }]}
-                                onPress={() => router.push("/leave-request")}
-                            >
-                                <View style={[styles.listIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                    <MaterialCommunityIcons name="calendar-clock" size={22} color={colors.textSecondary} />
-                                </View>
-                                <Text style={[styles.listItemText, { color: colors.text }]}>Leave Request</Text>
-                                <Ionicons name="chevron-forward" size={20} color={colors.icon} />
-                            </TouchableOpacity>
-                        )}
-
-                        <TouchableOpacity style={[styles.listItem, { borderBottomColor: colors.border }]}>
-                            <View style={[styles.listIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                <MaterialCommunityIcons name="file-document-outline" size={22} color={colors.textSecondary} />
-                            </View>
-                            <Text style={[styles.listItemText, { color: colors.text }]}>My Reports</Text>
-                            <Ionicons name="chevron-forward" size={20} color={colors.icon} />
-                        </TouchableOpacity>
-
-                        {/* Theme Toggle in Quick Access */}
-                        <View style={[styles.listItem, { borderBottomColor: colors.border }]}>
-                            <View style={[styles.listIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f0f0f0' }]}>
-                                <Ionicons name={actualTheme === 'dark' ? "moon" : "sunny"} size={22} color={actualTheme === 'dark' ? "#fff" : "#ff9500"} />
-                            </View>
-                            <Text style={[styles.listItemText, { color: colors.text }]}>Dark Mode</Text>
-                            <Switch
-                                trackColor={{ false: "#767577", true: "#008751" }}
-                                thumbColor={"#f4f3f4"}
-                                ios_backgroundColor="#3e3e3e"
-                                onValueChange={(val) => setTheme(val ? 'dark' : 'light')}
-                                value={actualTheme === 'dark'}
-                            />
-                        </View>
-
-                        {/* Management Tools - Only for CEO, ME_QC, HOD */}
-                        {userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole) && (
-                            <>
-                                <TouchableOpacity
-                                    style={[styles.listItem, { borderBottomColor: colors.border }]}
-                                    onPress={() => router.push("/manage-tickets")}
-                                >
-                                    <View style={[styles.listIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                        <MaterialCommunityIcons name="ticket-account" size={22} color={colors.textSecondary} />
-                                    </View>
-                                    <Text style={[styles.listItemText, { color: colors.text }]}>Issue Ticket to Staff</Text>
-                                    <Ionicons name="chevron-forward" size={20} color={colors.icon} />
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    style={[styles.listItem, { borderBottomColor: colors.border }]}
-                                    onPress={() => router.push("/manage-leaves")}
-                                >
-                                    <View style={[styles.listIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                        <MaterialCommunityIcons name="calendar-check" size={22} color="#008751" />
-                                    </View>
-                                    <Text style={[styles.listItemText, { color: '#008751', fontWeight: '600' }]}>Leave Management</Text>
-                                    <Ionicons name="chevron-forward" size={20} color="#008751" />
-                                </TouchableOpacity>
-                            </>
-                        )}
-
-                        {isAdmin && (
-                            <>
-                                <TouchableOpacity
-                                    style={[styles.listItem, { borderBottomColor: colors.border }]}
-                                    onPress={() => router.push("/manage-departments")}
-                                >
-                                    <View style={[styles.listIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                        <MaterialCommunityIcons name="domain" size={22} color={colors.textSecondary} />
-                                    </View>
-                                    <Text style={[styles.listItemText, { color: colors.text }]}>Department Control</Text>
-                                    <Ionicons name="chevron-forward" size={20} color={colors.icon} />
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    style={[styles.listItem, { borderBottomColor: colors.border }]}
-                                    onPress={() => router.push("/create-branch")}
-                                >
-                                    <View style={[styles.listIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                        <MaterialCommunityIcons name="office-building-plus" size={22} color={colors.textSecondary} />
-                                    </View>
-                                    <Text style={[styles.listItemText, { color: colors.text }]}>Branch Management</Text>
-                                    <Ionicons name="chevron-forward" size={20} color={colors.icon} />
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    style={[styles.listItem, { borderBottomColor: colors.border }]}
-                                    onPress={() => router.push("/manage-branches")}
-                                >
-                                    <View style={[styles.listIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                        <MaterialCommunityIcons name="office-building" size={22} color={colors.textSecondary} />
-                                    </View>
-                                    <Text style={[styles.listItemText, { color: colors.text }]}>View All Branches</Text>
-                                    <Ionicons name="chevron-forward" size={20} color={colors.icon} />
-                                </TouchableOpacity>
-                            </>
-                        )}
-
-                        <TouchableOpacity
-                            style={[styles.listItem, { borderBottomWidth: 0, paddingBottom: 50 }]}
-                            onPress={handleLogout}
-                        >
-                            <View style={[styles.listIconBox, { backgroundColor: '#fee2e2' }]}>
-                                <Ionicons name="log-out-outline" size={22} color="#dc2626" />
-                            </View>
-                            <Text style={[styles.listItemText, { color: '#dc2626' }]}>Logout</Text>
-                            <Ionicons name="chevron-forward" size={20} color="#dc2626" />
-                        </TouchableOpacity>
-                    </View>
-                </View>
+                {/* Content Sections continue here... */}
 
             </ScrollView>
-        </SafeAreaView>
+        </SafeAreaView >
     );
 }
 
@@ -925,16 +985,47 @@ const styles = StyleSheet.create({
         alignItems: "center",
     },
     headerTitle: {
-        fontSize: 20,
+        fontSize: 18,
         fontWeight: "700",
         color: "#1f2937",
-        letterSpacing: 0.5,
     },
     headerSubtitle: {
-        fontSize: 12,
+        fontSize: 11,
         color: "#6b7280",
-        marginTop: 2,
-        textTransform: "uppercase",
+        marginTop: 1,
+        fontWeight: "500",
+    },
+    headerLeft: {
+        flexDirection: "row",
+        alignItems: "center",
+    },
+    headerTextContainer: {
+        marginLeft: 12,
+    },
+    menuButton: {
+        width: 40,
+        height: 40,
+        borderRadius: 10,
+        justifyContent: "center",
+        alignItems: "center",
+        borderWidth: 1,
+        borderColor: "#f3f4f6",
+    },
+    headerRight: {
+        flexDirection: "row",
+        alignItems: "center",
+    },
+    miniAvatar: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: "#008751",
+        justifyContent: "center",
+        alignItems: "center",
+    },
+    miniAvatarText: {
+        color: "#fff",
+        fontSize: 14,
         fontWeight: "600",
     },
     userIdText: {
@@ -1343,5 +1434,106 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: "700",
         color: "#3b82f6",
+    },
+    // Drawer Styles
+    drawerOverlay: {
+        flex: 1,
+        backgroundColor: "rgba(0,0,0,0.5)",
+        flexDirection: "row",
+    },
+    drawerCloseArea: {
+        flex: 1,
+    },
+    drawerContent: {
+        width: SCREEN_WIDTH * 0.8,
+        height: "100%",
+        paddingTop: 50,
+        shadowColor: "#000",
+        shadowOffset: { width: 4, height: 0 },
+        shadowOpacity: 0.1,
+        shadowRadius: 10,
+        elevation: 10,
+    },
+    drawerHeader: {
+        padding: 24,
+        borderBottomWidth: 1,
+        alignItems: "center",
+        flexDirection: "row",
+    },
+    largeAvatar: {
+        width: 60,
+        height: 60,
+        borderRadius: 30,
+        backgroundColor: "#008751",
+        justifyContent: "center",
+        alignItems: "center",
+    },
+    largeAvatarText: {
+        color: "#fff",
+        fontSize: 24,
+        fontWeight: "700",
+    },
+    drawerUserText: {
+        marginLeft: 16,
+        flex: 1,
+    },
+    drawerUserName: {
+        fontSize: 18,
+        fontWeight: "700",
+    },
+    drawerUserRole: {
+        fontSize: 13,
+        color: "#008751",
+        fontWeight: "600",
+        marginTop: 2,
+    },
+    drawerUserId: {
+        fontSize: 11,
+        marginTop: 4,
+        fontFamily: "monospace",
+    },
+    drawerScrollable: {
+        padding: 16,
+    },
+    drawerSectionHeader: {
+        fontSize: 11,
+        fontWeight: "700",
+        color: "#9ca3af",
+        marginTop: 20,
+        marginBottom: 12,
+        marginLeft: 8,
+        letterSpacing: 1,
+    },
+    drawerList: {
+        borderRadius: 12,
+        overflow: "hidden",
+    },
+    drawerItem: {
+        flexDirection: "row",
+        alignItems: "center",
+        padding: 12,
+        borderBottomWidth: 1,
+    },
+    drawerIconBox: {
+        width: 36,
+        height: 36,
+        borderRadius: 10,
+        justifyContent: "center",
+        alignItems: "center",
+        marginRight: 12,
+    },
+    drawerItemText: {
+        flex: 1,
+        fontSize: 14,
+        fontWeight: "500",
+    },
+    drawerFooter: {
+        padding: 20,
+        borderTopWidth: 1,
+        alignItems: "center",
+    },
+    footerVersion: {
+        fontSize: 10,
+        fontWeight: "500",
     },
 });

@@ -1,7 +1,7 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { useColorScheme as useSystemColorScheme } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
 import { Colors } from '@/constants/theme';
+import * as SecureStore from 'expo-secure-store';
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { useColorScheme as useSystemColorScheme } from 'react-native';
 
 type Theme = 'light' | 'dark' | 'system';
 
@@ -40,20 +40,27 @@ export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
         }
     };
 
-    const setTheme = async (newTheme: Theme) => {
+    const setTheme = React.useCallback(async (newTheme: Theme) => {
         setThemeState(newTheme);
         try {
             await SecureStore.setItemAsync('user_theme_preference', newTheme);
         } catch (error) {
             console.log('Failed to save theme preference', error);
         }
-    };
+    }, []);
 
     const actualTheme = theme === 'system' ? (systemColorScheme || 'light') : theme;
     const colors = Colors[actualTheme];
 
+    const value = React.useMemo(() => ({
+        theme,
+        setTheme,
+        actualTheme,
+        colors
+    }), [theme, actualTheme, colors, setTheme]);
+
     return (
-        <ThemeContext.Provider value={{ theme, setTheme, actualTheme, colors }}>
+        <ThemeContext.Provider value={value}>
             {children}
         </ThemeContext.Provider>
     );

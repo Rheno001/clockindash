@@ -1,22 +1,22 @@
-import React, { useState, useEffect } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    TouchableOpacity,
-    ScrollView,
-    Alert,
-    ActivityIndicator,
-    SafeAreaView,
-    Platform,
-    RefreshControl
-} from 'react-native';
-import { useRouter } from 'expo-router';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { api, setAuthToken } from '@/services/api';
-import { getToken } from '@/services/auth';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { api, setAuthToken } from '@/services/api';
+import { getToken } from '@/services/auth';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import {
+    ActivityIndicator,
+    Alert,
+    Platform,
+    RefreshControl,
+    SafeAreaView,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View
+} from 'react-native';
 
 function getStatusColor(status: string | undefined | null) {
     switch (status) {
@@ -63,7 +63,7 @@ export default function ManageLeavesScreen() {
     useEffect(() => {
         const allowed = ['CEO', 'ME_QC', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD'];
         if (userRole && !allowed.includes(userRole)) {
-            Alert.alert("Access Denied", "You do not have permission to manage leave requests.");
+            Alert.alert("Access Denied", "You do not have permission to manage requests.");
             router.back();
             return;
         }
@@ -105,7 +105,7 @@ export default function ManageLeavesScreen() {
             const resData = res.data?.data || res.data;
 
             if (resData.status === 'APPROVED' || resData.status === 'REJECTED') {
-                Alert.alert("Final Action", `Leave request ${status.toLowerCase()} successfully.`);
+                Alert.alert("Final Action", `Request ${status.toLowerCase()} successfully.`);
                 setRequests(prev => prev.filter(req => req.id !== id));
             } else {
                 Alert.alert("Partial Approval", "Your approval has been recorded. It now moves to the next level (CEO/ME_QC).");
@@ -142,7 +142,7 @@ export default function ManageLeavesScreen() {
                 <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
                     <Ionicons name="arrow-back" size={24} color={colors.text} />
                 </TouchableOpacity>
-                <Text style={[styles.headerTitle, { color: colors.text }]}>Manage Leave Requests</Text>
+                <Text style={[styles.headerTitle, { color: colors.text }]}>Manage Permissions</Text>
                 <TouchableOpacity onPress={onRefresh} style={styles.refreshButton}>
                     <Ionicons name="refresh" size={22} color={colors.primary} />
                 </TouchableOpacity>
@@ -252,7 +252,7 @@ export default function ManageLeavesScreen() {
                     <View style={styles.emptyContainer}>
                         <MaterialCommunityIcons name="calendar-check" size={80} color={colors.icon} />
                         <Text style={[styles.emptyTitle, { color: colors.text }]}>All Caught Up!</Text>
-                        <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>No pending leave requests to review.</Text>
+                        <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>No pending requests to review.</Text>
                     </View>
                 )}
             </ScrollView>

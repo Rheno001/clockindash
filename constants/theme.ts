@@ -26,6 +26,7 @@ export const Colors = {
     warning: '#f59e0b',
     successBackground: '#f0fdf4',
     infoBackground: '#f0f9ff',
+    primaryBackground: '#e0f2f1', // Light teal/green
   },
   dark: {
     text: '#ECEDEE',
@@ -44,6 +45,7 @@ export const Colors = {
     warning: '#fbbf24',
     successBackground: '#064e3b', // Dark green
     infoBackground: '#0c4a6e', // Dark blue
+    primaryBackground: '#003d24', // Darker green
   },
 };
 

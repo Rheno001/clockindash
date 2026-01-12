@@ -1,8 +1,8 @@
 // contexts/AuthContext.tsx
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { getToken, removeToken, getUserRole } from '@/services/auth';
 import { setAuthToken } from '@/services/api';
+import { getToken, getUserRole, removeToken } from '@/services/auth';
 import { useRouter, useSegments } from 'expo-router';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 
 interface AuthContextType {
     isAuthenticated: boolean;
@@ -36,34 +36,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         checkAuth();
     }, []);
 
-    // Protect routes based on authentication and roles
-    useEffect(() => {
-        if (isLoading) return;
-
-        // Get the last segment to identify the current screen
-        const leafSegment = segments[segments.length - 1] as string;
-
-        // Define public pages explicitly
-        const isLoginPage = leafSegment === 'Login';
-        // 'index' is used for Splash screens (both root and tabs)
-        const isSplashScreen = leafSegment === 'index' || !leafSegment;
-
-        const isPublicPage = isLoginPage || isSplashScreen;
-
-        if (!isAuthenticated && !isPublicPage) {
-            // Redirect to Login if not authenticated and not on a public page
-            router.replace('/(tabs)/Login');
-        } else if (isAuthenticated && leafSegment === 'Registration') {
-            // Check if user has permission to access Registration page
-            const allowedRoles = ['CEO', 'ME_QC', 'ADMIN'];
-            if (!userRole || !allowedRoles.includes(userRole)) {
-                // User doesn't have the required role
-                router.replace('/(tabs)/Dashboard');
-            }
-        }
-    }, [isAuthenticated, userRole, segments, isLoading]);
-
-    const checkAuth = async () => {
+    const checkAuth = React.useCallback(async () => {
         try {
             const token = await getToken();
             const role = await getUserRole();
@@ -81,27 +54,71 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } finally {
             setIsLoading(false);
         }
-    };
+    }, []);
 
-    const login = () => {
+    const login = React.useCallback(() => {
         setIsAuthenticated(true);
         // Re-fetch user role after login
         getUserRole().then(role => setUserRole(role));
-    };
+    }, []);
 
-    const logout = async () => {
+    const logout = React.useCallback(async () => {
         await removeToken();
         setIsAuthenticated(false);
         setUserRole(null);
         router.replace('/(tabs)/Login');
-    };
+    }, [router]);
 
-    const hasRole = (allowedRoles: string[]) => {
+    const hasRole = React.useCallback((allowedRoles: string[]) => {
         return !!userRole && allowedRoles.includes(userRole);
-    };
+    }, [userRole]);
+
+    // Memoize the context value to prevent unnecessary re-renders
+    const contextValue = React.useMemo(() => ({
+        isAuthenticated,
+        isLoading,
+        userRole,
+        login,
+        logout,
+        hasRole
+    }), [isAuthenticated, isLoading, userRole, login, logout, hasRole]);
+
+    // Protect routes based on authentication and roles
+    useEffect(() => {
+        if (isLoading) return;
+
+        // Get the last segment to identify the current screen
+        // Use safely with optional chaining in case segments is empty
+        const leafSegment = segments?.[segments.length - 1] as string | undefined;
+
+        // Define public pages explicitly
+        const isLoginPage = leafSegment === 'Login';
+        // 'index' is used for Splash screens (both root and tabs)
+        const isSplashScreen = leafSegment === 'index' || !leafSegment;
+
+        // Debug log to trace navigation state during potential freezes
+        // console.log(`AuthGuard: segment=${leafSegment}, auth=${isAuthenticated}, public=${isPublicPage}`);
+
+        const isPublicPage = isLoginPage || isSplashScreen;
+
+        if (!isAuthenticated && !isPublicPage) {
+            // Redirect to Login if not authenticated and not on a public page
+            router.replace('/(tabs)/Login');
+        } else if (isAuthenticated && isLoginPage) {
+            // Redirect to Dashboard if already authenticated and on Login page
+            router.replace('/(tabs)/Dashboard');
+        } else if (isAuthenticated && leafSegment === 'Registration') {
+            // Check if user has permission to access Registration page
+            const allowedRoles = ['CEO', 'ME_QC', 'ADMIN'];
+            if (!userRole || !allowedRoles.includes(userRole)) {
+                // User doesn't have the required role
+                router.replace('/(tabs)/Dashboard');
+            }
+        }
+    }, [isAuthenticated, userRole, segments.join('/'), isLoading, router]);
 
     return (
-        <AuthContext.Provider value={{ isAuthenticated, isLoading, userRole, login, logout, hasRole }}>
+        <AuthContext.Provider value={contextValue}>
             {children}
         </AuthContext.Provider>
     );

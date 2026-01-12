@@ -46,15 +46,20 @@ export const clockOut = (location?: { latitude: number; longitude: number }) =>
 export const getAttendanceStatus = () => api.get("/api/attendance/status");
 
 // Get staff attendance records (for managers to view)
+// Get staff attendance records (for managers/CEO to view - uses Daily Metrics)
 export const getStaffAttendance = (branchId?: string) =>
-  api.get(branchId ? `/api/attendance/staff?branch=${branchId}` : "/api/attendance/staff");
+  api.get(branchId ? `/api/attendance/metrics/daily?branchId=${branchId}&limit=100` : "/api/attendance/metrics/daily?limit=100");
 
 // Get attendance statuses lookup
 export const getAttendanceStatuses = () => api.get("/api/lookups/attendance-statuses");
 
 // Get attendance statistics (for CEO/ME_QC)
 export const getAttendanceStats = (params?: { period?: 'day' | 'week' | 'month'; date?: string }) =>
-  api.get("/api/attendance/stats", { params });
+  api.get("/api/attendance/metrics", { params }); // Fixed endpoint for Admin/Manager stats
+
+// Get logged-in user's attendance metrics
+export const getMyAttendanceMetrics = (params?: { period?: string; startDate?: string; endDate?: string }) =>
+  api.get("/api/attendance/my-metrics", { params });
 
 // Branch endpoints
 export const createBranch = (payload: any) => api.post("/api/branches", payload);
@@ -113,8 +118,12 @@ export const acknowledgeTicket = (id: string) =>
 export const contestTicket = (id: string, payload: { reason: string }) =>
   api.put(`/api/tickets/${id}/respond`, { action: 'CONTEST', contest_note: payload.reason });
 
-export const respondToTicket = (id: string, payload: { status: 'ACKNOWLEDGED' | 'CONTESTED'; contest_note?: string }) => {
-  const action = payload.status === 'ACKNOWLEDGED' ? 'ACKNOWLEDGE' : 'CONTEST';
+export const respondToTicket = (id: string, payload: { status: 'ACKNOWLEDGED' | 'CONTESTED' | 'RESOLVED' | 'VOIDED'; contest_note?: string }) => {
+  let action = 'ACKNOWLEDGE';
+  if (payload.status === 'CONTESTED') action = 'CONTEST';
+  else if (payload.status === 'RESOLVED') action = 'RESOLVE';
+  else if (payload.status === 'VOIDED') action = 'VOID';
+
   return api.put(`/api/tickets/${id}/respond`, {
     action,
     contest_note: payload.contest_note
@@ -126,6 +135,7 @@ export const sendMessage = (payload: { receiver_id: string; content: string }) =
   api.post("/api/messages", payload);
 export const getMyMessages = () => api.get("/api/messages");
 export const getInboxMessages = () => api.get("/api/messages/inbox");
+export const getConversationMessages = (userId: string) => api.get(`/api/messages/history/${userId}`);
 export const getMessageDetails = (id: string) => api.get(`/api/messages/${id}`);
 export const markMessageAsRead = (id: string) => api.patch(`/api/messages/${id}/read`);
 export const createLeaveRequest = (payload: { type: string; reason: string; start_date: string; end_date: string }) =>
