@@ -168,7 +168,7 @@ export default function TicketScreen() {
                 <Ionicons name="log-in-outline" size={64} color={colors.icon} />
                 <Text style={[styles.emptyStateText, { color: colors.textSecondary }]}>Please Log In</Text>
                 <Text style={[styles.emptyStateSubtext, { color: colors.textSecondary }]}>Log in to view your assigned tickets.</Text>
-                <TouchableOpacity style={[styles.loginButton, { backgroundColor: colors.primary }]} onPress={() => router.push('/(tabs)/Login')}>
+                <TouchableOpacity style={[styles.loginButton, { backgroundColor: colors.primary }]} onPress={() => router.push('/Login')}>
                     <Text style={styles.loginButtonText}>Go to Login</Text>
                 </TouchableOpacity>
             </View>
@@ -424,7 +424,7 @@ export default function TicketScreen() {
                                                 </Text>
                                                 {selectedTicket.status === 'CONTESTED' && (
                                                     <Text style={[styles.statusMessageText, { color: "#7f1d1d" }]}>
-                                                        "{selectedTicket.contest_note || 'No reason provided'}"
+                                                        &ldquo;{selectedTicket.contest_note || 'No reason provided'}&rdquo;
                                                     </Text>
                                                 )}
                                             </View>

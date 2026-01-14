@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { getToken, initAuthFromStore } from '@/services/auth';
 import { Ionicons } from '@expo/vector-icons';
-import { initAuthFromStore, getToken } from '@/services/auth';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 interface User {
     id: string;
@@ -33,7 +33,7 @@ export default function DepartmentDetailScreen() {
                 Alert.alert(
                     "Authentication Required",
                     "Please login to view department details.",
-                    [{ text: "OK", onPress: () => router.push("/(tabs)/Login") }]
+                    [{ text: "OK", onPress: () => router.push("/Login") }]
                 );
                 return;
             }

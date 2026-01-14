@@ -1,17 +1,18 @@
+import CustomAlert, { AlertButton, AlertType } from "@/components/CustomAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { clockIn, clockOut, getAttendanceStatus, getCurrentUser, getMyAttendanceMetrics, getStaffAttendance, setAuthToken } from "@/services/api";
+import { clockIn, clockOut, getAttendanceStatus, getBranchLocations, getCurrentUser, getMyAttendanceMetrics, getStaffAttendance, setAuthToken } from "@/services/api";
 import { getToken, getUserId } from "@/services/auth";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { useRouter } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
-    Alert,
     Dimensions,
     Modal,
-    SafeAreaView,
+    Platform,
     ScrollView,
     StatusBar,
     StyleSheet,
@@ -20,6 +21,12 @@ import {
     TouchableOpacity,
     View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+// Constants for branch caching
+const BRANCH_CACHE_KEY = "@urni_branch_locations";
+const BRANCH_CACHE_TIMESTAMP_KEY = "@urni_branch_cache_timestamp";
+const BRANCH_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours in milliseconds
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -46,6 +53,52 @@ interface StaffAttendance {
     branch?: string;
 }
 
+const calculateWorkSummary = (startTime: string, endTime: string): WorkSummary => {
+    const start = new Date(startTime);
+    const end = new Date(endTime);
+    const diffMs = end.getTime() - start.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    const hours = Math.floor(diffMins / 60);
+    const minutes = diffMins % 60;
+
+    return {
+        hoursWorked: hours,
+        minutesWorked: minutes,
+        timeInOffice: `${hours}h ${minutes}m`,
+        clockInTime: startTime,
+        clockOutTime: endTime,
+        breakTime: 0
+    };
+};
+
+const getStatusEmoji = (status: string): string => {
+    switch (status?.toUpperCase()) {
+        case 'ON_TIME':
+            return '✅';
+        case 'LATE':
+            return '⚠️';
+        default:
+            return '📋';
+    }
+};
+
+const formatTime = (date: Date) => {
+    return date.toLocaleTimeString("en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+    });
+};
+
+const formatDate = (date: Date) => {
+    return date.toLocaleDateString("en-US", {
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+    });
+};
+
 export default function DashboardScreen() {
     const router = useRouter();
     const { userRole, logout } = useAuth();
@@ -54,7 +107,9 @@ export default function DashboardScreen() {
     const [isFetching, setIsFetching] = useState(true);
     const [currentTime, setCurrentTime] = useState(new Date());
     const [isClockedIn, setIsClockedIn] = useState(false);
+    const [hasClockedOutToday, setHasClockedOutToday] = useState(false);
     const [clockInTime, setClockInTime] = useState<string | null>(null);
+    const [clockOutTime, setClockOutTime] = useState<string | null>(null);
     const [userName, setUserName] = useState("Staff Member");
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const [userId, setUserId] = useState<string | null>(null);
@@ -63,94 +118,287 @@ export default function DashboardScreen() {
 
     // Staff attendance data (for CEO/ME_QC)
     const [staffAttendance, setStaffAttendance] = useState<StaffAttendance[]>([]);
+
+
     const [userBranchId, setUserBranchId] = useState<string | null>(null);
+    const [userBranch, setUserBranch] = useState<any>(null); // Store full branch for geofencing
+    const [allBranches, setAllBranches] = useState<any[]>([]); // Store all branches for location validation
+    const [validBranch, setValidBranch] = useState<any | null>(null); // The branch user is currently at
     const [loadingStaffData, setLoadingStaffData] = useState(false);
+    const [isAtValidLocation, setIsAtValidLocation] = useState<boolean | null>(null); // null = checking, true = valid, false = invalid
+    const [locationCheckModalVisible, setLocationCheckModalVisible] = useState(false);
+    const [isCheckingLocation, setIsCheckingLocation] = useState(false); // Prevent multiple simultaneous checks
+    const [locationError, setLocationError] = useState<string | null>(null); // Store last location error
+    const locationCheckInProgress = useRef(false); // Track if a location check is in progress
+
+    // Custom Alert State
+    const [alertConfig, setAlertConfig] = useState<{
+        visible: boolean;
+        title: string;
+        message: string;
+        type: AlertType;
+        buttons: AlertButton[];
+    }>({
+        visible: false,
+        title: "",
+        message: "",
+        type: "info",
+        buttons: [{ text: "OK", style: "default" }],
+    });
+
+    // Show custom alert helper
+    const showAlert = (
+        title: string,
+        message: string,
+        type: AlertType = "info",
+        buttons: AlertButton[] = [{ text: "OK", style: "default" }]
+    ) => {
+        setAlertConfig({
+            visible: true,
+            title,
+            message,
+            type,
+            buttons,
+        });
+    };
+
+    const hideAlert = () => {
+        setAlertConfig(prev => ({ ...prev, visible: false }));
+    };
 
     const isAdmin = userRole && ['CEO', 'ME_QC', 'ADMIN'].includes(userRole);
 
-    const fetchData = useCallback(async () => {
-        // Don't check loading here, just fetch.
-        // If we want to prevent double-fetch on mount, useEffect dependency array handles it.
+    // ============ BRANCH CACHING FUNCTIONS ============
 
+    /**
+     * Load branches from cache if valid, otherwise fetch from server
+     * Returns true if branches were loaded successfully
+     */
+    const loadCachedBranches = async (): Promise<boolean> => {
+        try {
+            const cachedTimestamp = await AsyncStorage.getItem(BRANCH_CACHE_TIMESTAMP_KEY);
+            const cachedBranches = await AsyncStorage.getItem(BRANCH_CACHE_KEY);
+
+            if (cachedTimestamp && cachedBranches) {
+                const cacheAge = Date.now() - parseInt(cachedTimestamp, 10);
+
+                // If cache is less than 24 hours old, use it
+                if (cacheAge < BRANCH_CACHE_MAX_AGE_MS) {
+                    const branches = JSON.parse(cachedBranches);
+                    if (Array.isArray(branches) && branches.length > 0) {
+                        setAllBranches(branches);
+                        console.log(`[Branch Cache] Loaded ${branches.length} branches from cache (age: ${Math.round(cacheAge / 60000)}min)`);
+                        return true;
+                    }
+                } else {
+                    console.log(`[Branch Cache] Cache expired (age: ${Math.round(cacheAge / 3600000)}h), will fetch fresh data`);
+                }
+            }
+            return false;
+        } catch (error) {
+            console.warn("[Branch Cache] Error loading from cache:", error);
+            return false;
+        }
+    };
+
+    /**
+     * Save branches to cache with current timestamp
+     */
+    const saveBranchesToCache = async (branches: any[]): Promise<void> => {
+        try {
+            await AsyncStorage.setItem(BRANCH_CACHE_KEY, JSON.stringify(branches));
+            await AsyncStorage.setItem(BRANCH_CACHE_TIMESTAMP_KEY, Date.now().toString());
+            console.log(`[Branch Cache] Saved ${branches.length} branches to cache`);
+        } catch (error) {
+            console.warn("[Branch Cache] Error saving to cache:", error);
+        }
+    };
+
+    /**
+     * Fetch branches from server and update cache
+     * Returns true if successful
+     */
+    const fetchAndCacheBranches = async (): Promise<boolean> => {
+        try {
+            console.log("[Branch API] Fetching branches from server...");
+            const branchesRes = await getBranchLocations() as any;
+            const branchesData = branchesRes?.data?.data || branchesRes?.data || [];
+
+            if (Array.isArray(branchesData) && branchesData.length > 0) {
+                // Ensure GPS coordinates are properly parsed as numbers
+                const normalizedBranches = branchesData.map((branch: any) => ({
+                    ...branch,
+                    gps_lat: parseFloat(String(branch.gps_lat)) || 0,
+                    gps_long: parseFloat(String(branch.gps_long)) || 0,
+                    radius_meters: parseInt(String(branch.radius_meters), 10) || 100
+                }));
+
+                setAllBranches(normalizedBranches);
+                await saveBranchesToCache(normalizedBranches);
+                console.log(`[Branch API] Loaded and cached ${normalizedBranches.length} branches`);
+                return true;
+            }
+            return false;
+        } catch (error) {
+            console.error("[Branch API] Error fetching branches:", error);
+            return false;
+        }
+    };
+
+    /**
+     * Load branches - first from cache, then from server if needed
+     */
+    const loadBranches = async (): Promise<void> => {
+        // Try loading from cache first
+        const cacheHit = await loadCachedBranches();
+
+        if (!cacheHit) {
+            // Cache miss or expired, fetch from server
+            await fetchAndCacheBranches();
+        }
+    };
+
+    /**
+     * Force refresh branches from server (manual refresh)
+     */
+    const forceRefreshBranches = async (): Promise<void> => {
+        console.log("[Branch] Force refreshing branches...");
+        await fetchAndCacheBranches();
+    };
+
+    const fetchData = useCallback(async () => {
         try {
             setIsFetching(true);
             const token = await getToken();
             if (!token) {
-                router.replace("/(tabs)/Login");
+                logout(); // Use logout to clean up state
                 return;
             }
             setAuthToken(token);
 
             // 1. Get User Data
             const id = await getUserId();
-            let bId = userBranchId;
+            let bId = userBranchId; // Local variable to hold branch ID for subsequent calls
+
             if (id) {
                 setUserId(id);
                 try {
                     const userRes = await getCurrentUser() as any;
                     const userData = userRes?.data?.data || userRes?.data || userRes;
+
                     if (userData) {
                         if (userData.name) setUserName(userData.name);
-                        const fetchedBId = userData.branch_id || (userData.branch && (userData.branch.id || userData.branch._id));
-                        if (fetchedBId) {
-                            bId = fetchedBId;
-                            setUserBranchId(fetchedBId);
+
+                        // Extract branch details
+                        const branchDetails = userData.branch;
+                        if (branchDetails) {
+                            setUserBranch(branchDetails);
+                            const fetchedBId = branchDetails.id || branchDetails._id || userData.branch_id;
+                            if (fetchedBId) {
+                                bId = fetchedBId;
+                                setUserBranchId(fetchedBId);
+                            }
+                        } else if (userData.branch_id) {
+                            bId = userData.branch_id;
+                            setUserBranchId(userData.branch_id);
                         }
                     }
-                } catch (e) {
+                } catch (e: any) {
                     console.log("User fetch failed", e);
+                    if (e?.response?.status === 401) {
+                        logout();
+                        return;
+                    }
                 }
             }
 
             // 2. Load Attendance Status
             try {
+                console.log("[Dashboard] Fetching attendance status...");
                 const statusRes = await getAttendanceStatus() as any;
+                console.log("[Dashboard] Attendance status response:", JSON.stringify(statusRes?.data, null, 2));
                 const statusData = statusRes?.data?.data || statusRes?.data || statusRes;
-                if (statusData?.isClockedIn) {
-                    setIsClockedIn(true);
+                console.log("[Dashboard] Parsed status data:", statusData);
+                if (statusData?.isClockedIn !== undefined) {
+                    setIsClockedIn(statusData.isClockedIn);
                     setClockInTime(statusData?.clockInTime || statusData?.clock_in_time || null);
+                    setClockOutTime(statusData?.clockOutTime || statusData?.clock_out_time || null);
+
+                    // Check if user has clocked out today
+                    const today = new Date().toDateString();
+                    const clockOutDate = statusData?.clockOutTime || statusData?.clock_out_time;
+                    if (clockOutDate && new Date(clockOutDate).toDateString() === today) {
+                        setHasClockedOutToday(true);
+                    } else {
+                        setHasClockedOutToday(false);
+                    }
+
+                    console.log(`[Dashboard] Set clocked in: ${statusData.isClockedIn}, time: ${statusData?.clockInTime || statusData?.clock_in_time}`);
+                } else {
+                    console.log("[Dashboard] isClockedIn not found in response, defaulting to false");
+                    setIsClockedIn(false);
+                    setClockInTime(null);
+                    setClockOutTime(null);
+                    setHasClockedOutToday(false);
                 }
             } catch (e: any) {
-                console.log("Status fetch failed - likely 404 or backend issue", e?.message);
+                console.log("[Dashboard] Status fetch failed:", e?.message, e?.response?.data);
+                // Don't logout on attendance status failure, just assume not clocked in
+                setIsClockedIn(false);
+                setClockInTime(null);
+                setClockOutTime(null);
+                setHasClockedOutToday(false);
             }
 
-            // 3. Load Personal Metrics
-            try {
-                const metricsRes = await getMyAttendanceMetrics({ period: '30' }) as any;
-                const metricsData = metricsRes?.data?.data?.summary;
-                if (metricsData) {
-                    setMetrics(metricsData);
+            // 2.5. Load All Branches for location validation (with caching)
+            await loadBranches();
+
+            // 3. Load Personal Metrics (Only for CEO/ME_QC/ADMIN - not for GENERAL_STAFF or DEPARTMENT_HEAD)
+            if (isAdmin) {
+                try {
+                    const metricsRes = await getMyAttendanceMetrics({ period: '30' }) as any;
+                    const metricsData = metricsRes?.data?.data?.summary;
+                    if (metricsData) {
+                        setMetrics(metricsData);
+                    }
+                } catch (e) {
+                    console.log("Metrics fetch failed", e);
                 }
-            } catch (e) {
-                console.log("Metrics fetch failed", e);
             }
 
-            // 3. Load Staff Attendance (if manager)
+            // 4. Load Staff Attendance (if manager)
+            // Use the bId resolved from user data if available, else state
+            const targetBranchId = bId || userBranchId;
             const managerRoles = ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'];
+
             if (userRole && managerRoles.includes(userRole)) {
                 try {
                     setLoadingStaffData(true);
-                    const response = await getStaffAttendance((isAdmin && !userBranchId) ? undefined : (bId || undefined)) as any;
-                    // API returns { data: { records: [...] } } via axios response.data
-                    // Safely extract records, ensure it is an array
+                    // Fetch for specific branch if not admin/CEO, or if branch is known
+                    const response = await getStaffAttendance((isAdmin && !targetBranchId) ? undefined : (targetBranchId || undefined)) as any;
+
                     const responseBody = response?.data;
                     const records = Array.isArray(responseBody?.data?.records)
                         ? responseBody.data.records
                         : (Array.isArray(responseBody) ? responseBody : []);
 
                     setStaffAttendance(records);
-                } catch {
+                } catch (err) {
+                    console.warn("Staff attendance fetch failed", err);
                     setStaffAttendance([]);
                 } finally {
                     setLoadingStaffData(false);
                 }
             }
-        } catch (_) {
-            console.error("Dashboard load error:", _);
+        } catch (error: any) {
+            console.error("Dashboard load error:", error);
+            if (error?.response?.status === 401) {
+                logout();
+            }
         } finally {
             setIsFetching(false);
         }
-    }, [userRole, userBranchId, router, isAdmin]);
+    }, [userRole, userBranchId, router, isAdmin, logout]);
 
     useEffect(() => {
         const timer = setInterval(() => {
@@ -163,85 +411,271 @@ export default function DashboardScreen() {
         fetchData();
     }, [fetchData]); // Only re-fetch if role changes or on mount
 
+    // Check location validity when branches are available (one-time on mount/branch load)
+    useEffect(() => {
+        if (allBranches.length > 0 && !locationCheckInProgress.current) {
+            // Perform initial location check after a short delay to allow GPS to initialize
+            const initialCheck = setTimeout(() => {
+                checkUserLocationValidity();
+            }, 1500);
+            return () => clearTimeout(initialCheck);
+        }
+    }, [allBranches]);
+
 
     const getLocation = async () => {
+        console.log("[Location] Starting location fetch...");
         try {
-            const { status } = await Location.requestForegroundPermissionsAsync();
-            if (status !== 'granted') {
-                Alert.alert('Permission Required', 'Location access is mandatory for attendance verification.');
+            // 1. Check if location services are enabled
+            const enabled = await Location.hasServicesEnabledAsync();
+            console.log("[Location] Services enabled:", enabled);
+            if (!enabled) {
+                showAlert(
+                    "GPS Required",
+                    "Location services are disabled on your device. Please enable GPS in your settings to clock in/out.",
+                    "warning",
+                    [
+                        {
+                            text: "Open Settings",
+                            style: "default",
+                            onPress: () => {
+                                if (Platform.OS === 'android') {
+                                    Location.enableNetworkProviderAsync().catch((e) => console.log("[Location] Enable provider error:", e));
+                                }
+                            }
+                        },
+                        { text: "Cancel", style: "cancel" }
+                    ]
+                );
                 return null;
             }
-            return await Location.getCurrentPositionAsync({});
-        } catch {
-            Alert.alert("Location Error", "Unable to fetch location. Please check your GPS settings.");
+
+            // 2. Request permissions
+            const { status } = await Location.requestForegroundPermissionsAsync();
+            console.log("[Location] Permission status:", status);
+            if (status !== 'granted') {
+                showAlert(
+                    'Permission Denied',
+                    'Location access is required for attendance verification. Please check your app permissions.',
+                    "error"
+                );
+                return null;
+            }
+
+            // 3. Get position with aggressive fallbacks
+            let location = null;
+
+            // Try fetching with timeout to prevent hanging
+            const fetchWithTimeout = async (options: Location.LocationOptions) => {
+                return await Promise.race([
+                    Location.getCurrentPositionAsync(options),
+                    new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout fetching location")), 8000))
+                ]) as Location.LocationObject;
+            };
+
+            try {
+                console.log("[Location] Strategy 1: High Accuracy...");
+                location = await fetchWithTimeout({
+                    accuracy: Location.Accuracy.High,
+                });
+                console.log("[Location] Strategy 1 Success");
+            } catch (highErr: any) {
+                console.warn("[Location] Strategy 1 failed:", highErr?.message || highErr);
+                try {
+                    console.log("[Location] Strategy 2: Balanced Accuracy...");
+                    location = await fetchWithTimeout({
+                        accuracy: Location.Accuracy.Balanced,
+                    });
+                    console.log("[Location] Strategy 2 Success");
+                } catch (balancedErr: any) {
+                    console.warn("[Location] Strategy 2 failed:", balancedErr?.message || balancedErr);
+                    console.log("[Location] Strategy 3: Last Known Position...");
+                    location = await Location.getLastKnownPositionAsync({});
+                    if (location) {
+                        console.log("[Location] Strategy 3 Success");
+                    } else {
+                        console.warn("[Location] Strategy 3 returned null");
+                    }
+                }
+            }
+
+            if (!location) {
+                throw new Error("Device could not determine location. Please move to a clearer area.");
+            }
+
+            console.log("[Location] Final Coordinates:", location.coords.latitude, location.coords.longitude);
+            return location;
+        } catch (error: any) {
+            console.error("[Location] Critical Error:", error);
+            showAlert(
+                "Position Error",
+                "Unable to determine your location. Please ensure your GPS is on and you have a clear view of the sky.\n\n" + (error.message || "Unknown error"),
+                "error"
+            );
             return null;
         }
     };
 
-    const canClockIn = (): boolean => {
-        const now = new Date();
-        const currentHour = now.getHours();
-        const currentMinute = now.getMinutes();
-        const currentTimeInMinutes = currentHour * 60 + currentMinute;
-        const sevenAMInMinutes = 7 * 60; // 420 minutes
+    // const canClockIn = (): boolean => {
+    //     const now = new Date();
+    //     const currentHour = now.getHours();
+    //     const currentMinute = now.getMinutes();
+    //     const currentTimeInMinutes = currentHour * 60 + currentMinute;
+    //     const sevenAMInMinutes = 7 * 60; // 420 minutes
 
-        return currentTimeInMinutes >= sevenAMInMinutes;
+    //     return currentTimeInMinutes >= sevenAMInMinutes;
+    // };
+
+    // const canClockOut = (): boolean => {
+    //     const now = new Date();
+    //     const currentHour = now.getHours();
+    //     const currentMinute = now.getMinutes();
+    //     const currentTimeInMinutes = currentHour * 60 + currentMinute;
+    //     const sixPMInMinutes = 18 * 60; // 1080 minutes
+
+    //     return currentTimeInMinutes < sixPMInMinutes;
+    // };
+
+    const getDistanceFromLatLonInMeters = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+        const R = 6371; // Radius of the earth in km
+        const dLat = deg2rad(lat2 - lat1);
+        const dLon = deg2rad(lon2 - lon1);
+        const a =
+            Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(deg2rad(lat1)) * Math.cos(deg2rad(lat2)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        const d = R * c; // Distance in km
+        return d * 1000; // Distance in meters
     };
 
-    const canClockOut = (): boolean => {
-        const now = new Date();
-        const currentHour = now.getHours();
-        const currentMinute = now.getMinutes();
-        const currentTimeInMinutes = currentHour * 60 + currentMinute;
-        const sixPMInMinutes = 18 * 60; // 1080 minutes
-
-        return currentTimeInMinutes < sixPMInMinutes;
+    const deg2rad = (deg: number) => {
+        return deg * (Math.PI / 180);
     };
 
-    const getTimeUntilClockIn = (): string => {
-        const now = new Date();
-        const currentHour = now.getHours();
-        const currentMinute = now.getMinutes();
-
-        if (currentHour >= 7) return "Available now";
-
-        return `Available in ${7 - currentHour - 1}h ${60 - currentMinute}m`;
-    };
-
-    const getTimeUntilClockOutDisabled = (): string => {
-        const now = new Date();
-        const currentHour = now.getHours();
-        const currentMinute = now.getMinutes();
-        const timeInMinutes = currentHour * 60 + currentMinute;
-        const sixPMInMinutes = 18 * 60;
-
-        if (timeInMinutes < sixPMInMinutes) {
-            const minutesUntil6PM = sixPMInMinutes - timeInMinutes;
-            const hours = Math.floor(minutesUntil6PM / 60);
-            const minutes = minutesUntil6PM % 60;
-            return `Clock out available for ${hours}h ${minutes}m`;
-        }
-
-        return "Clock out window closed";
-    };
-
-    const handleAttendanceAction = async () => {
-        // Validation: Check time restrictions
-        if (!isClockedIn && !canClockIn()) {
-            Alert.alert(
-                "⏰ Clock In Not Available",
-                `You can only clock in from 7:00 AM onwards.\n${getTimeUntilClockIn()}`,
-                [{ text: "OK", style: "cancel" }]
-            );
+    const checkUserLocationValidity = async () => {
+        // Prevent multiple simultaneous checks
+        if (locationCheckInProgress.current) {
+            console.log("[Location Check] Already in progress, skipping...");
             return;
         }
 
-        if (isClockedIn && !canClockOut()) {
-            Alert.alert(
-                "⏰ Clock Out Window Closed",
-                `You cannot clock out after 6:00 PM.\n${getTimeUntilClockOutDisabled()}`,
-                [{ text: "OK", style: "cancel" }]
-            );
+        if (!allBranches || allBranches.length === 0) {
+            console.log("[Location Check] No branches available for validation");
+            setIsAtValidLocation(null);
+            setLocationError("No branch data available");
+            return;
+        }
+
+        try {
+            locationCheckInProgress.current = true;
+            setIsCheckingLocation(true);
+            setIsAtValidLocation(null); // Set to checking state
+            setLocationError(null);
+
+            const location = await getLocation();
+            if (!location) {
+                setIsAtValidLocation(false);
+                setValidBranch(null);
+                setLocationError("Could not determine location");
+                return;
+            }
+
+            console.log(`[Location Check] User coordinates: ${location.coords.latitude}, ${location.coords.longitude}`);
+            console.log(`[Location Check] Checking against ${allBranches.length} branches...`);
+
+            // Check against ALL branches
+            let foundValidBranch = null;
+            let minDistance = Infinity;
+            let closestBranch = null;
+            let closestDistance = Infinity;
+
+            for (const branch of allBranches) {
+                // Ensure we have valid GPS coordinates (already normalized as numbers)
+                const branchLat = typeof branch.gps_lat === 'number' ? branch.gps_lat : parseFloat(String(branch.gps_lat));
+                const branchLong = typeof branch.gps_long === 'number' ? branch.gps_long : parseFloat(String(branch.gps_long));
+
+                if (isNaN(branchLat) || isNaN(branchLong) || branchLat === 0 || branchLong === 0) {
+                    console.log(`[Location Check] Skipping branch ${branch.name}: Invalid GPS (${branch.gps_lat}, ${branch.gps_long})`);
+                    continue;
+                }
+
+                const distance = getDistanceFromLatLonInMeters(
+                    location.coords.latitude,
+                    location.coords.longitude,
+                    branchLat,
+                    branchLong
+                );
+
+                const allowedRadius = typeof branch.radius_meters === 'number' ? branch.radius_meters : 100;
+
+                console.log(`[Location Check] Branch: ${branch.name}, Distance: ${Math.round(distance)}m, Allowed: ${allowedRadius}m`);
+
+                // Track closest branch for debugging
+                if (distance < closestDistance) {
+                    closestDistance = distance;
+                    closestBranch = branch;
+                }
+
+                if (distance <= allowedRadius && distance < minDistance) {
+                    minDistance = distance;
+                    foundValidBranch = branch;
+                }
+            }
+
+            const isValid = foundValidBranch !== null;
+            setIsAtValidLocation(isValid);
+            setValidBranch(foundValidBranch);
+
+            if (foundValidBranch) {
+                console.log(`[Location Check] ✅ Valid at branch: ${foundValidBranch.name}, Distance: ${Math.round(minDistance)}m`);
+            } else {
+                const errorMsg = closestBranch
+                    ? `Closest branch: ${closestBranch.name} (${Math.round(closestDistance)}m away, needs to be within ${closestBranch.radius_meters || 100}m)`
+                    : "No branches with valid GPS coordinates found";
+                console.log(`[Location Check]  Not within any branch premises. ${errorMsg}`);
+                setLocationError(errorMsg);
+            }
+        } catch (error: any) {
+            console.error("[Location Check] Error:", error?.message || error);
+            setIsAtValidLocation(false);
+            setValidBranch(null);
+            setLocationError(error?.message || "Location check failed");
+        } finally {
+            locationCheckInProgress.current = false;
+            setIsCheckingLocation(false);
+        }
+    };
+
+    // const getTimeUntilClockOutDisabled = (): string => {
+    //     const now = new Date();
+    //     const currentHour = now.getHours();
+    //     const currentMinute = now.getMinutes();
+    //     const timeInMinutes = currentHour * 60 + currentMinute;
+    //     const sixPMInMinutes = 18 * 60;
+
+    //     if (timeInMinutes < sixPMInMinutes) {
+    //         const minutesUntil6PM = sixPMInMinutes - timeInMinutes;
+    //         const hours = Math.floor(minutesUntil6PM / 60);
+    //         const minutes = minutesUntil6PM % 60;
+    //         return `Clock out available for ${hours}h ${minutes}m`;
+    //     }
+
+    //     return "Clock out window closed";
+    // };
+
+    const handleAttendanceAction = async () => {
+        console.log("[Attendance] Action started. isClockedIn:", isClockedIn);
+
+        // First check if user is at a valid location
+        if (isAtValidLocation === false) {
+            setLocationCheckModalVisible(true);
+            return;
+        }
+
+        // If location validity is still being checked, show loading
+        if (isAtValidLocation === null) {
+            showAlert("Checking Location", "Please wait while we verify your location...", "info");
             return;
         }
 
@@ -249,78 +683,109 @@ export default function DashboardScreen() {
         try {
             const location = await getLocation();
             if (!location) {
+                console.warn("[Attendance] Aborted: No location available");
                 setActionLoading(false);
                 return;
             }
 
+            // Double-check geofencing against all branches (in case location changed)
+            if (allBranches.length > 0) {
+                let foundValidBranch = null;
+                let minDistance = Infinity;
+
+                for (const branch of allBranches) {
+                    if (!branch.gps_lat || !branch.gps_long) continue;
+
+                    const distance = getDistanceFromLatLonInMeters(
+                        location.coords.latitude,
+                        location.coords.longitude,
+                        parseFloat(branch.gps_lat),
+                        parseFloat(branch.gps_long)
+                    );
+
+                    const allowedRadius = branch.radius_meters || 100;
+
+                    if (distance <= allowedRadius && distance < minDistance) {
+                        minDistance = distance;
+                        foundValidBranch = branch;
+                    }
+                }
+
+                if (!foundValidBranch) {
+                    console.warn("[Attendance] Geofencing failed on final check - not within any branch");
+                    setIsAtValidLocation(false);
+                    setValidBranch(null);
+                    setLocationCheckModalVisible(true);
+                    setActionLoading(false);
+                    return;
+                }
+
+                setValidBranch(foundValidBranch);
+                console.log(`[Attendance] Final geofencing check: Valid at ${foundValidBranch.name}, Distance: ${Math.round(minDistance)}m`);
+            } else {
+                console.log("[Attendance] No branches available for geofencing check");
+                showAlert(
+                    "Location Verification Skipped",
+                    "Branch location data is not configured. Contact your administrator.",
+                    "warning",
+                    [{ text: "Continue", style: "default" }]
+                );
+            }
+
             if (isClockedIn) {
                 // Clock Out Logic
-                Alert.alert(
+                showAlert(
                     "Confirm Clock Out",
                     "End your shift for today?",
+                    "confirm",
                     [
                         { text: "Cancel", style: "cancel" },
                         {
                             text: "Confirm",
                             style: "destructive",
                             onPress: async () => {
+                                console.log("[Attendance] Clock-out confirmed");
+                                setActionLoading(true);
                                 try {
                                     const response = await clockOut({ latitude: location.coords.latitude, longitude: location.coords.longitude }) as any;
-                                    const responseData = response?.data;
+                                    console.log("[Attendance] Clock-out API response:", JSON.stringify(response?.data, null, 2));
 
                                     setIsClockedIn(false);
                                     setClockInTime(null);
+                                    setHasClockedOutToday(true);
+                                    setClockOutTime(new Date().toISOString());
 
-                                    // Parse response for detailed feedback - matches user's payload structure
+                                    const responseData = response?.data;
+                                    if (!responseData) {
+                                        throw new Error("Invalid response from server");
+                                    }
+
                                     const message = responseData?.message || "Clocked out successfully.";
                                     const data = responseData?.data;
+                                    const branch = data?.branch || responseData?.branch;
+                                    const attendance = data?.attendance || responseData?.attendance;
 
-                                    // Build detailed summary message
                                     let detailedMessage = message;
-
-                                    // Calculate and store work summary
-                                    let summary: WorkSummary | null = null;
-                                    if (data?.start && data?.end) {
-                                        summary = calculateWorkSummary(data.start, data.end);
-                                        setWorkSummary(summary);
-
-                                        const startTime = new Date(data.start);
-                                        const endTime = new Date(data.end);
-
-                                        detailedMessage += `\n\n⏰ Shift Summary:`;
-                                        detailedMessage += `\n  Start: ${startTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
-                                        detailedMessage += `\n  End: ${endTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
-                                        detailedMessage += `\n  📊 Hours Worked: ${summary.hoursWorked}h ${summary.minutesWorked}m`;
-                                        detailedMessage += `\n  🏢 Time in Office: ${summary.timeInOffice}`;
-                                    }
-
-                                    // Add hours worked from API if available
-                                    if (data?.hours_worked !== undefined) {
-                                        const hoursWorked = data.hours_worked;
-                                        const hoursDisplay = hoursWorked >= 1
-                                            ? `${Math.floor(hoursWorked)} hrs ${Math.round((hoursWorked % 1) * 60)} mins`
-                                            : `${Math.round(hoursWorked * 60)} mins`;
-                                        // Note: only add if not already added from calculation
-                                        if (!summary) {
-                                            detailedMessage += `\n  ⏱️ Hours Worked: ${hoursDisplay}`;
-                                        }
-                                    }
-
-                                    // Add branch information
-                                    if (data?.branch) {
-                                        const branch = data.branch;
+                                    if (branch?.name) {
                                         detailedMessage += `\n\n📍 Location: ${branch.name}`;
-                                        if (branch.address) {
-                                            detailedMessage += `\n📫 Address: ${branch.address}`;
-                                        }
+                                        if (branch.address) detailedMessage += `\n📫 ${branch.address}`;
+                                    }
+                                    if (attendance?.hours_worked !== null && attendance?.hours_worked !== undefined) {
+                                        detailedMessage += `\n⏱️ Hours Worked: ${attendance.hours_worked}`;
+                                    } else if (data?.start && data?.end) {
+                                        // Fallback to old format if needed
+                                        const summary = calculateWorkSummary(data.start, data.end);
+                                        setWorkSummary(summary);
+                                        detailedMessage += `\n⏱️ Hours Worked: ${summary.hoursWorked}.${Math.round(summary.minutesWorked / 6)}`; // Convert to decimal
                                     }
 
-                                    detailedMessage += `\n\nHave a great day!`;
-
-                                    Alert.alert("✅ Clock Out Successful", detailedMessage);
+                                    showAlert("Clock Out Successful", detailedMessage, "success");
                                 } catch (err: any) {
+                                    console.error("[Attendance] Clock-out API error:", err?.response?.data || err.message);
                                     const errorMsg = err?.response?.data?.message || "Failed to clock out.";
-                                    Alert.alert("❌ Clock Out Failed", errorMsg);
+                                    showAlert("Clock Out Failed", errorMsg, "error");
+                                } finally {
+                                    setActionLoading(false);
                                 }
                             }
                         }
@@ -328,105 +793,68 @@ export default function DashboardScreen() {
                 );
             } else {
                 // Clock In Logic
+                console.log("[Attendance] Attempting Clock-in API call...");
                 try {
                     const response = await clockIn({ latitude: location.coords.latitude, longitude: location.coords.longitude }) as any;
+                    console.log("[Attendance] Clock-in API response:", JSON.stringify(response?.data, null, 2));
+
                     const responseData = response?.data;
-
-                    console.log("Clock-in response:", JSON.stringify(responseData, null, 2));
-
-                    // Parse the response
-                    const message = responseData?.message || "Clocked in successfully.";
-                    const attendance = responseData?.data?.attendance;
-                    const branch = responseData?.data?.branch;
-
-                    // Update state
-                    setIsClockedIn(true);
-                    const clockInTimeValue = attendance?.clock_in_time || new Date().toISOString();
-                    setClockInTime(clockInTimeValue);
-
-                    // Build detailed message
-                    let detailedMessage = message;
-
-                    if (branch) {
-                        detailedMessage += `\n\n📍 Branch: ${branch.name}`;
-                        if (branch.address) {
-                            detailedMessage += `\n📫 Address: ${branch.address}`;
-                        }
+                    if (!responseData) {
+                        throw new Error("Invalid response from server");
                     }
 
-                    if (attendance) {
-                        const clockInTime = new Date(attendance.clock_in_time);
-                        detailedMessage += `\n\n🕐 Time: ${clockInTime.toLocaleTimeString('en-US', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            hour12: true
-                        })}`;
+                    // Handle different response structures
+                    const attendance = responseData?.data?.attendance || responseData?.attendance;
+                    const branch = responseData?.data?.branch || responseData?.branch;
+                    const message = responseData?.message || "Clocked in successfully.";
 
-                        // Show status with appropriate emoji
-                        const status = attendance.status;
-                        const statusEmoji = status === 'LATE' ? '⚠️' : status === 'ON_TIME' ? '✅' : '📋';
-                        detailedMessage += `\n${statusEmoji} Status: ${status}`;
+                    if (!attendance) {
+                        throw new Error("Attendance data not found in response");
+                    }
 
-                        if (attendance.user_id && userId) {
+                    setIsClockedIn(true);
+                    setHasClockedOutToday(false);
+                    setClockInTime(attendance.clock_in_time || attendance.clockIn || new Date().toISOString());
+                    setClockOutTime(null);
+
+                    // Enhanced detailed message
+                    let detailedMessage = message;
+                    if (branch?.name) {
+                        detailedMessage += `\n\n📍 Branch: ${branch.name}`;
+                        if (branch.address) detailedMessage += `\n📫 Address: ${branch.address}`;
+                    }
+                    if (attendance.clock_in_time || attendance.clockIn) {
+                        const timeStr = formatTime(new Date(attendance.clock_in_time || attendance.clockIn));
+                        detailedMessage += `\n\n🕐 Time: ${timeStr}`;
+                        if (attendance.status) {
+                            const statusEmoji = getStatusEmoji(attendance.status);
+                            detailedMessage += `\n${statusEmoji} Status: ${attendance.status}`;
+                        }
+                        if (attendance.user_id) {
                             detailedMessage += `\n👤 User ID: ${attendance.user_id}`;
                         }
                     }
 
-                    // Show success alert with detailed information
-                    Alert.alert("✅ Clock In Successful", detailedMessage);
-
+                    showAlert("✅ Clock In Successful", detailedMessage, "success");
                 } catch (err: any) {
-                    const errorMsg = err?.response?.data?.message || "Failed to clock in.";
-                    Alert.alert("❌ Clock In Failed", errorMsg);
+                    console.error("[Attendance] Clock-in API error:", err?.response?.data || err.message);
+                    const errorMsg = err?.response?.data?.message || err.message || "Failed to clock in.";
+                    showAlert(" Clock In Failed", errorMsg, "error");
                 }
             }
         } catch (error: any) {
-            const errorMsg = error?.response?.data?.message || "Operation failed.";
-            Alert.alert("❌ Error", errorMsg);
+            console.error("[Attendance] Unexpected failure:", error);
+            showAlert(" Error", error.message || "Operation failed.", "error");
         } finally {
             setActionLoading(false);
         }
     };
 
-    const calculateWorkSummary = (startTime: string, endTime: string): WorkSummary => {
-        const start = new Date(startTime);
-        const end = new Date(endTime);
-        const diffMs = end.getTime() - start.getTime();
-        const diffMins = Math.floor(diffMs / 60000);
-        const hours = Math.floor(diffMins / 60);
-        const minutes = diffMins % 60;
-
-        return {
-            hoursWorked: hours,
-            minutesWorked: minutes,
-            timeInOffice: `${hours}h ${minutes}m`,
-            clockInTime: startTime,
-            clockOutTime: endTime,
-            breakTime: 0
-        };
-    };
-
-    const formatTime = (date: Date) => {
-        return date.toLocaleTimeString("en-US", {
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: true,
-        });
-    };
-
-    const formatDate = (date: Date) => {
-        return date.toLocaleDateString("en-US", {
-            weekday: "long",
-            year: "numeric",
-            month: "long",
-            day: "numeric",
-        });
-    };
-
     const handleLogout = () => {
-        Alert.alert(
+        showAlert(
             "Logout",
             "Are you sure you want to logout?",
+            "confirm",
             [
                 { text: "Cancel", style: "cancel" },
                 {
@@ -439,8 +867,8 @@ export default function DashboardScreen() {
     };
 
     return (
-        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-            <StatusBar barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"} backgroundColor={colors.background} />
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
+            <StatusBar barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"} backgroundColor={colors.background} translucent={false} />
             <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <View style={styles.headerLeft}>
                     <TouchableOpacity
@@ -450,7 +878,7 @@ export default function DashboardScreen() {
                         <Ionicons name="menu-outline" size={24} color={colors.text} />
                     </TouchableOpacity>
                     <View style={styles.headerTextContainer}>
-                        <Text style={[styles.headerTitle, { color: colors.text }]}>Workplace</Text>
+                        <Text style={[styles.headerTitle, { color: colors.text }]}>Home</Text>
                         <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>{formatDate(currentTime)}</Text>
                     </View>
                 </View>
@@ -489,7 +917,7 @@ export default function DashboardScreen() {
 
                             {/* Quick Access Items */}
                             <View style={styles.drawerList}>
-                                {userRole && ['CEO', 'ME_QC', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD', 'GENERAL_STAFF'].includes(userRole) && (
+                                {userRole && ['CEO', 'ME_QC', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole) && (
                                     <TouchableOpacity
                                         style={[styles.drawerItem, { borderBottomColor: colors.border }]}
                                         onPress={() => { setIsDrawerOpen(false); router.push("/manage-tickets"); }}
@@ -538,11 +966,24 @@ export default function DashboardScreen() {
                                     </TouchableOpacity>
                                 )}
 
-                                <TouchableOpacity style={[styles.drawerItem, { borderBottomColor: colors.border }]}>
+                                <TouchableOpacity
+                                    style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                    onPress={() => { setIsDrawerOpen(false); router.push("/my-reports"); }}
+                                >
                                     <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
                                         <MaterialCommunityIcons name="file-document-outline" size={20} color={colors.textSecondary} />
                                     </View>
                                     <Text style={[styles.drawerItemText, { color: colors.text }]}>My Reports</Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                    onPress={() => { setIsDrawerOpen(false); router.push("/(tabs)/Account"); }}
+                                >
+                                    <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                        <Ionicons name="person-circle-outline" size={20} color={colors.textSecondary} />
+                                    </View>
+                                    <Text style={[styles.drawerItemText, { color: colors.text }]}>My Profile</Text>
                                 </TouchableOpacity>
 
                                 <View style={[styles.drawerItem, { borderBottomColor: colors.border }]}>
@@ -635,192 +1076,185 @@ export default function DashboardScreen() {
                 refreshControl={undefined} // Add refresh control if needed
             >
 
-                {/* Attendance Section - For Staff Only */}
-                {userRole && ['GENERAL_STAFF', 'ADMIN'].includes(userRole) && (
+                {/* Attendance Section - For Staff and Department Heads */}
+                {userRole && ['GENERAL_STAFF', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole) && (
                     <View style={styles.sectionContainer}>
-                        <Text style={styles.sectionHeader}>ATTENDANCE</Text>
+                        <View style={styles.attendanceHeaderRow}>
+                            <View>
+                                <Text style={styles.sectionHeader}>ATTENDANCE</Text>
+                                <Text style={[styles.sectionSubheader, { color: colors.textSecondary }]}>Track your work hours</Text>
+                            </View>
+                            {!hasClockedOutToday && (
+                                <TouchableOpacity
+                                    onPress={checkUserLocationValidity}
+                                    disabled={isCheckingLocation}
+                                    activeOpacity={0.7}
+                                    style={[
+                                        styles.locationBadge,
+                                        {
+                                            backgroundColor: isCheckingLocation
+                                                ? (actualTheme === 'dark' ? '#374151' : '#f3f4f6')
+                                                : isAtValidLocation
+                                                    ? (actualTheme === 'dark' ? '#064e3b' : '#d1fae5')
+                                                    : isAtValidLocation === null
+                                                        ? (actualTheme === 'dark' ? '#374151' : '#f3f4f6')
+                                                        : (actualTheme === 'dark' ? '#7f1d1d' : '#fee2e2')
+                                        }
+                                    ]}
+                                >
+                                    {isCheckingLocation ? (
+                                        <>
+                                            <ActivityIndicator size="small" color={colors.primary} style={{ marginRight: 4 }} />
+                                            <Text style={[styles.locationBadgeText, { color: colors.textSecondary }]}>
+                                                Checking...
+                                            </Text>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Ionicons
+                                                name={isAtValidLocation ? "location" : isAtValidLocation === null ? "location-outline" : "location-outline"}
+                                                size={14}
+                                                color={
+                                                    isAtValidLocation
+                                                        ? (actualTheme === 'dark' ? '#6ee7b7' : "#047857")
+                                                        : isAtValidLocation === null
+                                                            ? colors.textSecondary
+                                                            : (actualTheme === 'dark' ? '#fca5a5' : "#b91c1c")
+                                                }
+                                                style={{ marginRight: 4 }}
+                                            />
+                                            <Text style={[
+                                                styles.locationBadgeText,
+                                                {
+                                                    color: isAtValidLocation
+                                                        ? (actualTheme === 'dark' ? '#6ee7b7' : "#047857")
+                                                        : isAtValidLocation === null
+                                                            ? colors.textSecondary
+                                                            : (actualTheme === 'dark' ? '#fca5a5' : "#b91c1c")
+                                                }
+                                            ]}>
+                                                {isAtValidLocation
+                                                    ? (validBranch ? `At ${validBranch.name}` : "At Location")
+                                                    : isAtValidLocation === null
+                                                        ? "Tap to Check"
+                                                        : "Out of Range"}
+                                            </Text>
+                                            <Ionicons
+                                                name="refresh-outline"
+                                                size={12}
+                                                color={colors.textSecondary}
+                                                style={{ marginLeft: 4 }}
+                                            />
+                                        </>
+                                    )}
+                                </TouchableOpacity>
+                            )}
+                        </View>
                         <View style={[styles.attendanceCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
                             {isFetching ? (
-                                <View style={{ padding: 20, alignItems: 'center', justifyContent: 'center' }}>
-                                    <ActivityIndicator size="small" color={colors.primary} />
-                                    <Text style={{ marginTop: 10, color: colors.textSecondary, fontSize: 12 }}>Updating status...</Text>
+                                <View style={styles.loadingContainer}>
+                                    <ActivityIndicator size="large" color={colors.primary} />
+                                    <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Updating status...</Text>
                                 </View>
                             ) : (
                                 <>
-                                    <View style={styles.attendanceRow}>
-                                        <View>
-                                            <Text style={[styles.timeDisplay, { color: colors.text }]}>{formatTime(currentTime)}</Text>
-                                            <Text style={styles.statusLabel}>
-                                                Status: <Text style={isClockedIn ? styles.textGreen : styles.textRed}>
-                                                    {isClockedIn ? "Active" : "Inactive"}
-                                                </Text>
-                                            </Text>
+                                    <View style={styles.attendanceMainContent}>
+                                        <View style={styles.timeContainer}>
+                                            <View style={styles.timeWrapper}>
+                                                <Text style={[styles.timeDisplay, { color: actualTheme === 'dark' ? '#e5e7eb' : '#374151' }]}>{formatTime(currentTime)}</Text>
+                                                <View style={[styles.statusIndicator, { backgroundColor: isClockedIn ? (actualTheme === 'dark' ? '#064e3b' : '#d1fae5') : (actualTheme === 'dark' ? '#7f1d1d' : '#fee2e2') }]}>
+                                                    <View style={[styles.statusDot, { backgroundColor: isClockedIn ? (actualTheme === 'dark' ? '#10b981' : '#059669') : (actualTheme === 'dark' ? '#f87171' : '#ef4444') }]} />
+                                                    <Text style={[styles.statusText, { color: isClockedIn ? (actualTheme === 'dark' ? '#6ee7b7' : '#047857') : (actualTheme === 'dark' ? '#fca5a5' : '#b91c1c') }]}>
+                                                        {isClockedIn ? "Active" : "Inactive"}
+                                                    </Text>
+                                                </View>
+                                            </View>
                                         </View>
                                         <TouchableOpacity
                                             style={[
-                                                styles.actionButton,
-                                                isClockedIn ? (canClockOut() ? styles.btnOutlineRed : styles.btnDisabledRed) : (canClockIn() ? styles.btnSolidGreen : styles.btnDisabledGreen),
+                                                styles.actionButtonPremium,
+                                                hasClockedOutToday ? styles.btnClockedOut : (isClockedIn ? styles.btnPremiumOut : styles.btnPremiumIn),
                                                 actionLoading && styles.btnDisabled,
-                                                (isClockedIn && !canClockOut()) && styles.btnDisabled,
-                                                (!isClockedIn && !canClockIn()) && styles.btnDisabled
+                                                (!isAtValidLocation && !hasClockedOutToday) && styles.btnLocationDisabled,
+                                                hasClockedOutToday && styles.btnClockedOutDisabled,
+                                                actualTheme === 'dark' && !hasClockedOutToday && (isClockedIn ? styles.btnPremiumOutDark : styles.btnPremiumInDark)
                                             ]}
-                                            onPress={handleAttendanceAction}
-                                            disabled={actionLoading || (!isClockedIn && !canClockIn()) || (isClockedIn && !canClockOut())}
+                                            onPress={() => {
+                                                if (hasClockedOutToday) {
+                                                    showAlert("Already Clocked Out", "You have already clocked out for today. Please wait until tomorrow to clock in again.", "info");
+                                                    return;
+                                                }
+                                                if (!isAtValidLocation) {
+                                                    setLocationCheckModalVisible(true);
+                                                } else {
+                                                    handleAttendanceAction();
+                                                }
+                                            }}
+                                            disabled={actionLoading || hasClockedOutToday || (!isAtValidLocation && !hasClockedOutToday)}
+                                            activeOpacity={0.8}
                                         >
                                             {actionLoading ? (
-                                                <ActivityIndicator color={isClockedIn ? "#dc2626" : "#fff"} />
+                                                <ActivityIndicator color={isClockedIn ? (actualTheme === 'dark' ? '#f87171' : "#ef4444") : "#fff"} size="small" />
                                             ) : (
-                                                <Text style={[
-                                                    styles.btnText,
-                                                    isClockedIn ? styles.textRed : styles.textWhite
-                                                ]}>
-                                                    {isClockedIn ? "Clock Out" : "Clock In"}
-                                                </Text>
+                                                <>
+                                                    <Ionicons
+                                                        name={hasClockedOutToday ? "checkmark-circle" : (isClockedIn ? "log-out-outline" : "log-in-outline")}
+                                                        size={20}
+                                                        color={hasClockedOutToday ? "#6b7280" : (isClockedIn ? (actualTheme === 'dark' ? '#f87171' : "#ef4444") : "#fff")}
+                                                        style={{ marginRight: 8 }}
+                                                    />
+                                                    <Text style={[
+                                                        styles.btnTextPremium,
+                                                        hasClockedOutToday ? styles.textGray : (isClockedIn ? (actualTheme === 'dark' ? styles.textRedSoft : styles.textRed) : styles.textWhite)
+                                                    ]}>
+                                                        {hasClockedOutToday ? "Clocked Out" : (isClockedIn ? "Clock Out" : "Clock In")}
+                                                    </Text>
+                                                </>
                                             )}
                                         </TouchableOpacity>
                                     </View>
 
-                                    {/* Time Restriction Indicator */}
-                                    <View style={styles.timeRestrictionContainer}>
-                                        {!isClockedIn && !canClockIn() ? (
-                                            <View style={styles.restrictionAlert}>
-                                                <Ionicons name="lock-closed-outline" size={14} color="#dc2626" />
-                                                <Text style={styles.restrictionText}>
-                                                    ⏰ Clock in available from 7:00 AM
-                                                </Text>
+                                    {/* Clock Out Details */}
+                                    {hasClockedOutToday && clockOutTime && (
+                                        <View style={[styles.shiftInfoCard, { backgroundColor: actualTheme === 'dark' ? '#1f2937' : '#f9fafb', borderColor: actualTheme === 'dark' ? '#6b7280' : '#d1d5db' }]}>
+                                            <View style={styles.shiftInfoHeader}>
+                                                <Ionicons name="checkmark-circle" size={20} color={actualTheme === 'dark' ? '#9ca3af' : "#6b7280"} style={{ marginRight: 8 }} />
+                                                <Text style={[styles.shiftInfoTitle, { color: actualTheme === 'dark' ? '#d1d5db' : colors.text }]}>Shift Completed</Text>
                                             </View>
-                                        ) : isClockedIn && !canClockOut() ? (
-                                            <View style={styles.restrictionAlert}>
-                                                <Ionicons name="lock-closed-outline" size={14} color="#dc2626" />
-                                                <Text style={styles.restrictionText}>
-                                                    ⏰ Clock out window closed (ends at 6:00 PM)
-                                                </Text>
-                                            </View>
-                                        ) : null}
-                                    </View>
-
-                                    {isClockedIn && clockInTime && (
-                                        <View style={styles.clockDetailsSection}>
-                                            <View style={styles.clockInfoContainer}>
-                                                <Ionicons name="time-outline" size={16} color="#666" />
-                                                <Text style={styles.clockInfoText}>
-                                                    Started shift at {formatTime(new Date(clockInTime))}
-                                                </Text>
-                                            </View>
-
-                                            {/* Work Summary Section */}
-                                            <View style={[styles.workSummaryContainer, { backgroundColor: colors.successBackground }]}>
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-                                                    <MaterialCommunityIcons name="chart-box-outline" size={18} color={actualTheme === 'dark' ? '#34D399' : '#065f46'} style={{ marginRight: 6 }} />
-                                                    <Text style={[styles.workSummaryTitle, { marginBottom: 0, color: actualTheme === 'dark' ? '#34D399' : '#065f46' }]}>Work Summary</Text>
-                                                </View>
-
-                                                <View style={styles.summaryRow}>
-                                                    <View style={styles.summaryItem}>
-                                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                                                            <MaterialCommunityIcons name="clock-time-eight-outline" size={12} color="#6b7280" style={{ marginRight: 4 }} />
-                                                            <Text style={styles.summaryLabel}>Time in Office</Text>
-                                                        </View>
-                                                        <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                            {clockInTime ? (() => {
-                                                                const inTime = new Date(clockInTime);
-                                                                const now = new Date();
-                                                                const diffMins = Math.floor((now.getTime() - inTime.getTime()) / 60000);
-                                                                const hours = Math.floor(diffMins / 60);
-                                                                const mins = diffMins % 60;
-                                                                return `${hours}h ${mins}m`;
-                                                            })() : "N/A"}
-                                                        </Text>
+                                            <View style={styles.shiftInfoContent}>
+                                                {clockInTime && (
+                                                    <View style={styles.shiftInfoRow}>
+                                                        <Text style={[styles.shiftInfoLabel, { color: colors.textSecondary }]}>Started:</Text>
+                                                        <Text style={[styles.shiftInfoValue, { color: colors.text }]}>{formatTime(new Date(clockInTime))}</Text>
                                                     </View>
-
-                                                    <View style={styles.summaryItem}>
-                                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                                                            <MaterialCommunityIcons name="checkbox-marked-circle-outline" size={12} color="#6b7280" style={{ marginRight: 4 }} />
-                                                            <Text style={styles.summaryLabel}>Current Status</Text>
-                                                        </View>
-                                                        <Text style={[styles.summaryValue, styles.textGreen]}>
-                                                            Clocked In
-                                                        </Text>
-                                                    </View>
-                                                </View>
-
-                                                <View style={styles.summaryRow}>
-                                                    <View style={styles.summaryItem}>
-                                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                                                            <MaterialCommunityIcons name="login-variant" size={12} color="#6b7280" style={{ marginRight: 4 }} />
-                                                            <Text style={styles.summaryLabel}>Clock In Time</Text>
-                                                        </View>
-                                                        <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                            {formatTime(new Date(clockInTime))}
-                                                        </Text>
-                                                    </View>
-
-                                                    <View style={styles.summaryItem}>
-                                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                                                            <MaterialCommunityIcons name="calendar-today" size={12} color="#6b7280" style={{ marginRight: 4 }} />
-                                                            <Text style={styles.summaryLabel}>Today&apos;s Date</Text>
-                                                        </View>
-                                                        <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                            {currentTime.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                                                        </Text>
-                                                    </View>
+                                                )}
+                                                <View style={styles.shiftInfoRow}>
+                                                    <Text style={[styles.shiftInfoLabel, { color: colors.textSecondary }]}>Ended:</Text>
+                                                    <Text style={[styles.shiftInfoValue, { color: colors.text }]}>{formatTime(new Date(clockOutTime))}</Text>
                                                 </View>
                                             </View>
                                         </View>
                                     )}
 
-                                    {!isClockedIn && workSummary && (
-                                        <View style={[styles.completedSummaryContainer, { backgroundColor: colors.infoBackground }]}>
-                                            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-                                                <MaterialCommunityIcons name="check-circle-outline" size={18} color={actualTheme === 'dark' ? '#60a5fa' : '#0c4a6e'} style={{ marginRight: 6 }} />
-                                                <Text style={[styles.completedSummaryTitle, { marginBottom: 0, color: actualTheme === 'dark' ? '#60a5fa' : '#0c4a6e' }]}>Last Shift Summary</Text>
+                                    {/* Clock Details (Enhanced) */}
+                                    {isClockedIn && clockInTime && !hasClockedOutToday && (
+                                        <View style={[styles.shiftInfoCard, { backgroundColor: actualTheme === 'dark' ? '#064e3b' : '#f0fdf4', borderColor: actualTheme === 'dark' ? '#10b981' : '#34d399' }]}>
+                                            <View style={styles.shiftInfoHeader}>
+                                                <Ionicons name="time" size={20} color={actualTheme === 'dark' ? '#6ee7b7' : "#10b981"} style={{ marginRight: 8 }} />
+                                                <Text style={[styles.shiftInfoTitle, { color: actualTheme === 'dark' ? '#d1fae5' : colors.text }]}>Current Shift</Text>
                                             </View>
-
-                                            <View style={styles.summaryRow}>
-                                                <View style={styles.summaryItem}>
-                                                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                                                        <MaterialCommunityIcons name="timer-sand" size={12} color="#6b7280" style={{ marginRight: 4 }} />
-                                                        <Text style={styles.summaryLabel}>Hours Worked</Text>
-                                                    </View>
-                                                    <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                        {workSummary.hoursWorked}h {workSummary.minutesWorked}m
-                                                    </Text>
+                                            <View style={styles.shiftInfoContent}>
+                                                <View style={styles.shiftInfoRow}>
+                                                    <Text style={[styles.shiftInfoLabel, { color: colors.textSecondary }]}>Started:</Text>
+                                                    <Text style={[styles.shiftInfoValue, { color: colors.text }]}>{formatTime(new Date(clockInTime))}</Text>
                                                 </View>
-
-                                                <View style={styles.summaryItem}>
-                                                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                                                        <MaterialCommunityIcons name="office-building" size={12} color="#6b7280" style={{ marginRight: 4 }} />
-                                                        <Text style={styles.summaryLabel}>Time in Office</Text>
-                                                    </View>
-                                                    <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                        {workSummary.timeInOffice}
+                                                <View style={styles.shiftInfoRow}>
+                                                    <Text style={[styles.shiftInfoLabel, { color: colors.textSecondary }]}>Date:</Text>
+                                                    <Text style={[styles.shiftInfoValue, { color: colors.text }]}>
+                                                        {new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                                                     </Text>
                                                 </View>
                                             </View>
-
-                                            {workSummary.clockInTime && workSummary.clockOutTime && (
-                                                <View style={styles.summaryRow}>
-                                                    <View style={styles.summaryItem}>
-                                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                                                            <MaterialCommunityIcons name="login" size={12} color="#6b7280" style={{ marginRight: 4 }} />
-                                                            <Text style={styles.summaryLabel}>Clock In</Text>
-                                                        </View>
-                                                        <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                            {formatTime(new Date(workSummary.clockInTime))}
-                                                        </Text>
-                                                    </View>
-
-                                                    <View style={styles.summaryItem}>
-                                                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                                                            <MaterialCommunityIcons name="logout" size={12} color="#6b7280" style={{ marginRight: 4 }} />
-                                                            <Text style={styles.summaryLabel}>Clock Out</Text>
-                                                        </View>
-                                                        <Text style={[styles.summaryValue, { color: colors.text }]}>
-                                                            {formatTime(new Date(workSummary.clockOutTime))}
-                                                        </Text>
-                                                    </View>
-                                                </View>
-                                            )}
                                         </View>
                                     )}
                                 </>
@@ -829,142 +1263,206 @@ export default function DashboardScreen() {
                     </View>
                 )}
 
+
                 {/* Staff Activity Summary - For Managers & CEO */}
-                {userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole) && (
-                    <View style={styles.sectionContainer}>
-                        <Text style={styles.sectionHeader}>
-                            {userRole === 'CEO' ? "ORGANIZATION ATTENDANCE REPORT" : "STAFF ACTIVITY SUMMARY"}
-                        </Text>
+                {
+                    userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole) && (
+                        <View style={styles.sectionContainer}>
+                            <Text style={styles.sectionHeader}>
+                                {userRole === 'CEO' ? "ORGANIZATION ATTENDANCE REPORT" : "STAFF ACTIVITY SUMMARY"}
+                            </Text>
 
-                        {loadingStaffData ? (
-                            <View style={styles.loadingContainer}>
-                                <ActivityIndicator size="large" color="#3b82f6" />
-                                <Text style={styles.loadingText}>Loading report...</Text>
-                            </View>
-                        ) : staffAttendance.length === 0 ? (
-                            <View style={styles.emptyContainer}>
-                                <Text style={styles.emptyText}>No attendance records today</Text>
-                            </View>
-                        ) : (
-                            <>
-                                {/* CEO / Super View: Comprehensive List */}
-                                <View style={[styles.activityCard, { backgroundColor: colors.card, borderColor: colors.border, padding: 0 }]}>
-                                    <View style={[styles.activityCardHeader, { padding: 15, paddingBottom: 10 }]}>
-                                        <Ionicons name="people-outline" size={20} color={colors.primary} />
-                                        <Text style={[styles.activityCardTitle, { color: colors.text }]}>Today&apos;s Attendance</Text>
-                                        <View style={[styles.badgeMini, { backgroundColor: colors.primary }]}>
-                                            <Text style={styles.badgeMiniText}>{staffAttendance.length}</Text>
+                            {loadingStaffData ? (
+                                <View style={styles.loadingContainer}>
+                                    <ActivityIndicator size="large" color="#3b82f6" />
+                                    <Text style={styles.loadingText}>Loading report...</Text>
+                                </View>
+                            ) : staffAttendance.length === 0 ? (
+                                <View style={styles.emptyContainer}>
+                                    <Text style={styles.emptyText}>No attendance records today</Text>
+                                </View>
+                            ) : (
+                                <>
+                                    {/* CEO / Super View: Comprehensive List */}
+                                    <View style={[styles.activityCard, { backgroundColor: colors.card, borderColor: colors.border, padding: 0 }]}>
+                                        <View style={[styles.activityCardHeader, { padding: 15, paddingBottom: 10 }]}>
+                                            <Ionicons name="people-outline" size={20} color={colors.primary} />
+                                            <Text style={[styles.activityCardTitle, { color: colors.text }]}>Today&apos;s Attendance</Text>
+                                            <View style={[styles.badgeMini, { backgroundColor: colors.primary }]}>
+                                                <Text style={styles.badgeMiniText}>{staffAttendance.length}</Text>
+                                            </View>
                                         </View>
-                                    </View>
 
-                                    {/* List Items */}
-                                    {staffAttendance.map((staff, idx) => {
-                                        // Handle formatting
-                                        const cin = staff.clockIn ? new Date(staff.clockIn) : null;
-                                        const cout = staff.clockOut ? new Date(staff.clockOut) : null;
-                                        const isLate = staff.status === 'LATE';
+                                        {/* List Items */}
+                                        {staffAttendance.map((staff, idx) => {
+                                            // Handle formatting
+                                            const cin = staff.clockIn ? new Date(staff.clockIn) : null;
+                                            const cout = staff.clockOut ? new Date(staff.clockOut) : null;
+                                            const isLate = staff.status === 'LATE';
 
-                                        return (
-                                            <View key={idx} style={[styles.activityItem, { borderBottomColor: colors.border, paddingHorizontal: 15 }]}>
-                                                <View style={styles.staffInfo}>
-                                                    <View style={[styles.statusBadgeLate, { backgroundColor: isLate ? '#dc2626' : '#10b981' }]}>
-                                                        <Text style={styles.badgeDot}>●</Text>
-                                                    </View>
-                                                    <View style={styles.staffDetails}>
-                                                        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                                                            <Text style={[styles.staffName, { color: colors.text }]}>{staff.userName || 'Staff'}</Text>
-                                                            <Text style={{ fontSize: 10, color: colors.textSecondary }}>{staff.branch || ''}</Text>
+                                            return (
+                                                <View key={idx} style={[styles.activityItem, { borderBottomColor: colors.border, paddingHorizontal: 15 }]}>
+                                                    <View style={styles.staffInfo}>
+                                                        <View style={[styles.statusBadgeLate, { backgroundColor: isLate ? '#dc2626' : '#10b981' }]}>
+                                                            <Text style={styles.badgeDot}>●</Text>
                                                         </View>
+                                                        <View style={styles.staffDetails}>
+                                                            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                                                <Text style={[styles.staffName, { color: colors.text }]}>{staff.userName || 'Staff'}</Text>
+                                                                <Text style={{ fontSize: 10, color: colors.textSecondary }}>{staff.branch || ''}</Text>
+                                                            </View>
 
-                                                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
-                                                            <Text style={styles.staffTime}>
-                                                                In: {cin ? formatTime(cin) : '--:--'}
-                                                            </Text>
-                                                            {cout && (
+                                                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
                                                                 <Text style={styles.staffTime}>
-                                                                    Out: {formatTime(cout)}
+                                                                    In: {cin ? formatTime(cin) : '--:--'}
+                                                                </Text>
+                                                                {cout && (
+                                                                    <Text style={styles.staffTime}>
+                                                                        Out: {formatTime(cout)}
+                                                                    </Text>
+                                                                )}
+                                                                {!cout && (
+                                                                    <Text style={[styles.staffTime, { color: '#d97706' }]}>Active</Text>
+                                                                )}
+                                                            </View>
+
+                                                            {isLate && (
+                                                                <Text style={styles.lateInfo}>
+                                                                    Running Late
                                                                 </Text>
                                                             )}
-                                                            {!cout && (
-                                                                <Text style={[styles.staffTime, { color: '#d97706' }]}>Active</Text>
-                                                            )}
                                                         </View>
-
-                                                        {isLate && (
-                                                            <Text style={styles.lateInfo}>
-                                                                Running Late
-                                                            </Text>
-                                                        )}
                                                     </View>
                                                 </View>
+                                            );
+                                        })}
+                                    </View>
+
+                                    {/* Stats Summary Implementation */}
+                                    <View style={[styles.activityCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                                        <View style={styles.activityCardHeader}>
+                                            <Ionicons name="stats-chart-outline" size={20} color="#3b82f6" />
+                                            <Text style={[styles.activityCardTitle, { color: colors.text }]}>Daily Stats</Text>
+                                        </View>
+
+                                        <View style={styles.hoursSummary}>
+                                            <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
+                                                <Text style={styles.statsLabel}>Total Staff</Text>
+                                                <Text style={styles.statsValue}>{staffAttendance.length}</Text>
                                             </View>
-                                        );
-                                    })}
-                                </View>
-
-                                {/* Stats Summary Implementation */}
-                                <View style={[styles.activityCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                                    <View style={styles.activityCardHeader}>
-                                        <Ionicons name="stats-chart-outline" size={20} color="#3b82f6" />
-                                        <Text style={[styles.activityCardTitle, { color: colors.text }]}>Daily Stats</Text>
-                                    </View>
-
-                                    <View style={styles.hoursSummary}>
-                                        <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
-                                            <Text style={styles.statsLabel}>Total Staff</Text>
-                                            <Text style={styles.statsValue}>{staffAttendance.length}</Text>
-                                        </View>
-                                        <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
-                                            <Text style={styles.statsLabel}>Late</Text>
-                                            <Text style={[styles.statsValue, { color: '#dc2626' }]}>
-                                                {staffAttendance.filter(s => s.status === 'LATE').length}
-                                            </Text>
-                                        </View>
-                                        <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
-                                            <Text style={styles.statsLabel}>Active</Text>
-                                            <Text style={[styles.statsValue, { color: '#059669' }]}>
-                                                {staffAttendance.filter(s => !s.clockOut).length}
-                                            </Text>
+                                            <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
+                                                <Text style={styles.statsLabel}>Late</Text>
+                                                <Text style={[styles.statsValue, { color: '#dc2626' }]}>
+                                                    {staffAttendance.filter(s => s.status === 'LATE').length}
+                                                </Text>
+                                            </View>
+                                            <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
+                                                <Text style={styles.statsLabel}>Active</Text>
+                                                <Text style={[styles.statsValue, { color: '#059669' }]}>
+                                                    {staffAttendance.filter(s => !s.clockOut).length}
+                                                </Text>
+                                            </View>
                                         </View>
                                     </View>
+                                </>
+                            )}
+                        </View>
+                    )
+                }
+
+                {/* Metrics Grid - Only visible to CEO/ME_QC/ADMIN */}
+                {isAdmin && (
+                    <View style={styles.sectionContainer}>
+                        <Text style={styles.sectionHeader}>PERFORMANCE METRICS</Text>
+                        <View style={styles.gridContainer}>
+                            <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                                <Text style={[styles.metricValue, { color: colors.text }]}>{metrics ? metrics.totalDays : '-'}</Text>
+                                <Text style={styles.metricLabel}>Days Present</Text>
+                                <View style={[styles.indicatorBar, { backgroundColor: '#10b981', width: '80%' }]} />
+                            </View>
+                            <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                                <Text style={[styles.metricValue, { color: colors.text }]}>{metrics ? metrics.attendanceRate : '-'}</Text>
+                                <Text style={styles.metricLabel}>Punctuality</Text>
+                                <View style={[styles.indicatorBar, { backgroundColor: '#3b82f6', width: metrics ? metrics.attendanceRate : '0%' }]} />
+                            </View>
+                            {!userRole || !['CEO', 'ME_QC'].includes(userRole) && (
+                                <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                                    <Text style={[styles.metricValue, { color: colors.text }]}>{metrics ? metrics.onLeaveDays : '-'}</Text>
+                                    <Text style={styles.metricLabel}>Days On Leave</Text>
+                                    <View style={[styles.indicatorBar, { backgroundColor: '#f59e0b', width: '40%' }]} />
                                 </View>
-                            </>
-                        )}
+                            )}
+
+                            <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                                <Text style={[styles.metricValue, { color: colors.text }]}>0</Text>
+                                <Text style={styles.metricLabel}>Pending Issues</Text>
+                                <View style={[styles.indicatorBar, { backgroundColor: '#ef4444', width: '5%' }]} />
+                            </View>
+                        </View>
                     </View>
                 )}
-
-                {/* Metrics Grid */}
-                <View style={styles.sectionContainer}>
-                    <Text style={styles.sectionHeader}>PERFORMANCE METRICS</Text>
-                    <View style={styles.gridContainer}>
-                        <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                            <Text style={[styles.metricValue, { color: colors.text }]}>{metrics ? metrics.totalDays : '-'}</Text>
-                            <Text style={styles.metricLabel}>Days Present</Text>
-                            <View style={[styles.indicatorBar, { backgroundColor: '#10b981', width: '80%' }]} />
-                        </View>
-                        <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                            <Text style={[styles.metricValue, { color: colors.text }]}>{metrics ? metrics.attendanceRate : '-'}</Text>
-                            <Text style={styles.metricLabel}>Punctuality</Text>
-                            <View style={[styles.indicatorBar, { backgroundColor: '#3b82f6', width: metrics ? metrics.attendanceRate : '0%' }]} />
-                        </View>
-                        {!userRole || !['CEO', 'ME_QC'].includes(userRole) && (
-                            <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                                <Text style={[styles.metricValue, { color: colors.text }]}>{metrics ? metrics.onLeaveDays : '-'}</Text>
-                                <Text style={styles.metricLabel}>Days On Leave</Text>
-                                <View style={[styles.indicatorBar, { backgroundColor: '#f59e0b', width: '40%' }]} />
-                            </View>
-                        )}
-
-                        <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                            <Text style={[styles.metricValue, { color: colors.text }]}>0</Text>
-                            <Text style={styles.metricLabel}>Pending Issues</Text>
-                            <View style={[styles.indicatorBar, { backgroundColor: '#ef4444', width: '5%' }]} />
-                        </View>
-                    </View>
-                </View>
                 {/* Content Sections continue here... */}
 
             </ScrollView>
+
+            {/* Location Check Modal */}
+            <Modal
+                visible={locationCheckModalVisible}
+                transparent={true}
+                animationType="fade"
+                onRequestClose={() => setLocationCheckModalVisible(false)}
+            >
+                <View style={styles.modalOverlay}>
+                    <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
+                        <View style={styles.modalHeader}>
+                            <Ionicons name="location-outline" size={24} color="#ef4444" />
+                            <Text style={[styles.modalTitle, { color: colors.text }]}>Location Required</Text>
+                            <TouchableOpacity onPress={() => setLocationCheckModalVisible(false)}>
+                                <Ionicons name="close" size={24} color={colors.textSecondary} />
+                            </TouchableOpacity>
+                        </View>
+                        <Text style={[styles.modalMessage, { color: colors.text }]}>
+                            You must be within the premises of any URNI branch to clock in/out.
+                        </Text>
+                        {locationError && (
+                            <View style={[styles.locationErrorBox, { backgroundColor: actualTheme === 'dark' ? '#7f1d1d' : '#fef2f2', borderColor: actualTheme === 'dark' ? '#ef4444' : '#fecaca' }]}>
+                                <Ionicons name="information-circle-outline" size={16} color="#ef4444" style={{ marginRight: 6 }} />
+                                <Text style={[styles.locationErrorText, { color: '#ef4444' }]} numberOfLines={3}>
+                                    {locationError}
+                                </Text>
+                            </View>
+                        )}
+                        <View style={styles.modalActions}>
+                            <TouchableOpacity
+                                style={[styles.modalBtn, { backgroundColor: colors.primary, flex: 1, marginRight: 8 }]}
+                                onPress={() => {
+                                    setLocationCheckModalVisible(false);
+                                    checkUserLocationValidity();
+                                }}
+                            >
+                                <Ionicons name="refresh-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
+                                <Text style={[styles.modalBtnText, { color: '#fff' }]}>Retry Location</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[styles.modalBtn, styles.modalCancelBtn, { backgroundColor: colors.background }]}
+                                onPress={() => setLocationCheckModalVisible(false)}
+                            >
+                                <Text style={[styles.modalCancelText, { color: colors.textSecondary }]}>Close</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* Custom Alert */}
+            <CustomAlert
+                visible={alertConfig.visible}
+                title={alertConfig.title}
+                message={alertConfig.message}
+                type={alertConfig.type}
+                buttons={alertConfig.buttons}
+                onClose={hideAlert}
+            />
         </SafeAreaView >
     );
 }
@@ -977,7 +1475,8 @@ const styles = StyleSheet.create({
     header: {
         backgroundColor: "#fff",
         paddingHorizontal: 20,
-        paddingVertical: 15,
+        paddingTop: Platform.OS === 'ios' ? 8 : 12,
+        paddingBottom: 15,
         borderBottomWidth: 1,
         borderBottomColor: "#e1e4e8",
         flexDirection: "row",
@@ -1073,23 +1572,74 @@ const styles = StyleSheet.create({
     },
     sectionHeader: {
         fontSize: 12,
-        fontWeight: "700",
-        color: "#9ca3af",
-        marginBottom: 10,
-        letterSpacing: 1,
+        fontWeight: "600",
+        color: "#6b7280",
+        marginBottom: 4,
+        letterSpacing: 0.8,
         textTransform: "uppercase",
     },
     attendanceCard: {
         backgroundColor: "#fff",
-        borderRadius: 8,
-        padding: 20,
+        borderRadius: 16,
+        padding: 24,
         borderWidth: 1,
         borderColor: "#e5e7eb",
         shadowColor: "#000",
-        shadowOffset: { width: 0, height: 1 },
+        shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.05,
-        shadowRadius: 2,
-        elevation: 2,
+        shadowRadius: 8,
+        elevation: 3,
+    },
+    attendanceHeaderRow: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        marginBottom: 12,
+    },
+    sectionSubheader: {
+        fontSize: 11,
+        color: "#6b7280",
+        marginTop: 2,
+        fontWeight: "400",
+    },
+    locationBadge: {
+        flexDirection: "row",
+        alignItems: "center",
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 12,
+    },
+    locationBadgeText: {
+        fontSize: 11,
+        fontWeight: "600",
+    },
+    attendanceMainContent: {
+        gap: 20,
+    },
+    timeContainer: {
+        marginBottom: 8,
+    },
+    timeWrapper: {
+        gap: 12,
+    },
+    statusIndicator: {
+        flexDirection: "row",
+        alignItems: "center",
+        alignSelf: "flex-start",
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 16,
+    },
+    statusDot: {
+        width: 10,
+        height: 10,
+        borderRadius: 5,
+        marginRight: 6,
+    },
+    statusText: {
+        fontSize: 13,
+        fontWeight: "600",
+        letterSpacing: 0.3,
     },
     attendanceRow: {
         flexDirection: "row",
@@ -1097,10 +1647,10 @@ const styles = StyleSheet.create({
         alignItems: "center",
     },
     timeDisplay: {
-        fontSize: 32,
-        fontWeight: "700",
-        color: "#111",
+        fontSize: 36,
+        fontWeight: "600",
         fontVariant: ["tabular-nums"],
+        letterSpacing: 0.5,
     },
     statusLabel: {
         fontSize: 14,
@@ -1115,6 +1665,36 @@ const styles = StyleSheet.create({
         alignItems: "center",
         justifyContent: "center",
     },
+    actionButtonPremium: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        paddingVertical: 16,
+        paddingHorizontal: 32,
+        borderRadius: 14,
+        minWidth: 140,
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.15,
+        shadowRadius: 8,
+        elevation: 5,
+    },
+    btnPremiumIn: {
+        backgroundColor: "#10b981",
+    },
+    btnPremiumInDark: {
+        backgroundColor: "#059669",
+    },
+    btnPremiumOut: {
+        backgroundColor: "#fff",
+        borderWidth: 2,
+        borderColor: "#ef4444",
+    },
+    btnPremiumOutDark: {
+        backgroundColor: "#1f2937",
+        borderWidth: 2,
+        borderColor: "#f87171",
+    },
     btnSolidGreen: {
         backgroundColor: "#008751",
     },
@@ -1122,6 +1702,11 @@ const styles = StyleSheet.create({
         backgroundColor: "transparent",
         borderWidth: 1,
         borderColor: "#dc2626",
+    },
+    btnTextPremium: {
+        fontSize: 16,
+        fontWeight: "700",
+        letterSpacing: 0.5,
     },
     btnDisabledGreen: {
         backgroundColor: "#d1fae5",
@@ -1136,6 +1721,54 @@ const styles = StyleSheet.create({
     btnDisabled: {
         opacity: 0.6,
     },
+    btnLocationDisabled: {
+        backgroundColor: "#f3f4f6",
+        borderWidth: 1,
+        borderColor: "#d1d5db",
+        opacity: 0.6,
+        shadowOpacity: 0,
+        elevation: 0,
+    },
+    shiftInfoCard: {
+        marginTop: 20,
+        padding: 18,
+        borderRadius: 14,
+        borderWidth: 1.5,
+    },
+    shiftInfoHeader: {
+        flexDirection: "row",
+        alignItems: "center",
+        marginBottom: 12,
+    },
+    shiftInfoTitle: {
+        fontSize: 14,
+        fontWeight: "600",
+    },
+    shiftInfoContent: {
+    },
+    shiftInfoRow: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+    },
+    shiftInfoLabel: {
+        fontSize: 13,
+        fontWeight: "500",
+    },
+    shiftInfoValue: {
+        fontSize: 13,
+        fontWeight: "600",
+    },
+    loadingContainer: {
+        padding: 40,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    loadingText: {
+        marginTop: 12,
+        fontSize: 13,
+        fontWeight: "500",
+    },
     btnText: {
         fontSize: 14,
         fontWeight: "600",
@@ -1144,10 +1777,24 @@ const styles = StyleSheet.create({
         color: "#fff",
     },
     textRed: {
-        color: "#dc2626",
+        color: "#ef4444",
+    },
+    textRedSoft: {
+        color: "#f87171",
     },
     textGreen: {
-        color: "#008751",
+        color: "#10b981",
+    },
+    textGray: {
+        color: "#6b7280",
+    },
+    btnClockedOut: {
+        backgroundColor: "#f3f4f6",
+        borderWidth: 2,
+        borderColor: "#d1d5db",
+    },
+    btnClockedOutDisabled: {
+        opacity: 0.7,
     },
     timeRestrictionContainer: {
         marginTop: 10,
@@ -1308,16 +1955,6 @@ const styles = StyleSheet.create({
         fontWeight: "bold",
     },
     // Staff Activity Summary Styles
-    loadingContainer: {
-        justifyContent: "center",
-        alignItems: "center",
-        paddingVertical: 30,
-    },
-    loadingText: {
-        marginTop: 10,
-        color: "#6b7280",
-        fontSize: 14,
-    },
     emptyContainer: {
         justifyContent: "center",
         alignItems: "center",
@@ -1535,5 +2172,77 @@ const styles = StyleSheet.create({
     footerVersion: {
         fontSize: 10,
         fontWeight: "500",
+    },
+    // Modal Styles
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.6)',
+        justifyContent: 'center',
+        padding: 25,
+    },
+    modalContent: {
+        borderRadius: 16,
+        padding: 0,
+        maxHeight: '80%',
+    },
+    modalHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        padding: 20,
+        paddingBottom: 15,
+        borderBottomWidth: 1,
+        borderBottomColor: '#e5e7eb',
+    },
+    modalTitle: {
+        flex: 1,
+        fontSize: 18,
+        fontWeight: '700',
+        marginLeft: 12,
+    },
+    modalMessage: {
+        fontSize: 16,
+        lineHeight: 24,
+        padding: 20,
+        paddingTop: 15,
+        paddingBottom: 25,
+    },
+    modalActions: {
+        flexDirection: 'row',
+        justifyContent: 'flex-end',
+        padding: 20,
+        paddingTop: 0,
+    },
+    modalBtn: {
+        paddingHorizontal: 20,
+        paddingVertical: 12,
+        borderRadius: 8,
+        minWidth: 80,
+        alignItems: 'center',
+    },
+    modalCancelBtn: {
+        borderWidth: 1,
+        borderColor: '#d1d5db',
+    },
+    modalCancelText: {
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    modalBtnText: {
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    locationErrorBox: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        marginHorizontal: 20,
+        marginBottom: 15,
+        padding: 12,
+        borderRadius: 8,
+        borderWidth: 1,
+    },
+    locationErrorText: {
+        flex: 1,
+        fontSize: 13,
+        lineHeight: 18,
     },
 });

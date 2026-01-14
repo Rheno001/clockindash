@@ -1,72 +1,83 @@
-import React, { useState, useEffect } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    ScrollView,
-    TouchableOpacity,
-    ActivityIndicator,
-    RefreshControl,
-    SafeAreaView,
-    Platform,
-    Alert,
-} from 'react-native';
-import { useRouter } from 'expo-router';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { getAttendanceStatuses, getStaffAttendance, setAuthToken } from '@/services/api';
-import { getToken } from '@/services/auth';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { getDailyAttendanceMetrics, getMonthlyAttendanceMetrics, getWeeklyAttendanceMetrics, setAuthToken } from '@/services/api';
+import { getToken } from '@/services/auth';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import {
+    ActivityIndicator,
+    Alert,
+    Platform,
+    RefreshControl,
+    SafeAreaView,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
+} from 'react-native';
 
-interface AttendanceRecord {
-    id: string;
-    user_id: string;
-    clock_in: string;
-    clock_out?: string;
-    status: string;
-    created_at: string;
-    user?: {
-        id: string;
-        name: string;
-        email: string;
-        role: string;
-        branch?: {
-            name: string;
-        };
-    };
+interface SummaryStats {
+    totalEmployees?: number;
+    totalRecords?: number;
+    totalHours: string;
+    averageHours?: string;
+    presentCount: number;
+    lateCount: number;
+    onLeaveCount: number;
+    absentCount?: number;
+    earlyExitCount: number;
+    punctualityRate: string;
 }
 
-interface AttendanceStats {
-    totalPresent: number;
-    totalAbsent: number;
-    totalLate: number;
-    totalEarly: number;
-    records: AttendanceRecord[];
+// Daily Record
+interface DailyRecord {
+    id: string;
+    userId: string;
+    userName: string;
+    userEmail: string;
+    department: string;
+    branch: string;
+    clockIn: string;
+    clockOut?: string;
+    hoursWorked: string;
+    status: string;
+    isManualOverride: boolean;
+}
+
+// Aggregated User Metric (For Weekly/Monthly)
+interface UserMetric {
+    userId: string;
+    userName: string;
+    userEmail: string;
+    department: string;
+    totalDays: number;
+    totalHours: string;
+    presentDays: number;
+    lateDays: number;
+    earlyExitDays: number;
+    attendanceRate: string;
 }
 
 export default function ManageAttendanceScreen() {
     const router = useRouter();
     const { userRole } = useAuth();
-    const { colors, actualTheme } = useTheme();
+    const { colors } = useTheme();
 
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
-    const [attendanceData, setAttendanceData] = useState<AttendanceRecord[]>([]);
     const [selectedPeriod, setSelectedPeriod] = useState<'day' | 'week' | 'month'>('day');
-    const [stats, setStats] = useState<AttendanceStats>({
-        totalPresent: 0,
-        totalAbsent: 0,
-        totalLate: 0,
-        totalEarly: 0,
-        records: []
-    });
 
-    const ATTENDANCE_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjMwYmJkNDg5LTI1OTMtNDFkZS1iMmZmLTFlMDMxOWY2YWM4NyIsImlhdCI6MTc2MzYzNzYwNSwiZXhwIjoxNzY2MjI5NjA1fQ.6z2AeRgzOySTeoH9VLWhbT6dIW6v172OLxnMLHTEzXY";
+    // Data
+    const [summary, setSummary] = useState<SummaryStats | null>(null);
+    const [dailyRecords, setDailyRecords] = useState<DailyRecord[]>([]);
+    const [userMetrics, setUserMetrics] = useState<UserMetric[]>([]);
 
     useEffect(() => {
-        const allowedRoles = ['CEO', 'ME_QC'];
+        const allowedRoles = ['CEO', 'ME_QC', 'ADMIN'];
         if (userRole && !allowedRoles.includes(userRole)) {
-            Alert.alert("Access Denied", "Only CEO and ME_QC can access attendance management.");
+            Alert.alert("Access Denied", "Only Administrators can access attendance management.");
             router.back();
             return;
         }
@@ -76,89 +87,43 @@ export default function ManageAttendanceScreen() {
     const fetchAttendanceData = async () => {
         try {
             setLoading(true);
+            const token = await getToken();
+            if (token) setAuthToken(token);
 
-            // Use the provided attendance token
-            const sessionToken = await getToken();
-            const token = sessionToken || ATTENDANCE_TOKEN;
-            setAuthToken(token);
+            let response: any;
 
-            console.log(`Fetching attendance data for period: ${selectedPeriod}`);
-
-            // Fetch attendance statuses using the correct endpoint
-            const response = await getAttendanceStatuses() as any;
-            console.log("Attendance response:", response);
-
-            // Try multiple response structures
-            let data = response.data?.data || response.data || response || [];
-
-            // If data is an object with records/attendance property, extract it
-            if (data && typeof data === 'object' && !Array.isArray(data)) {
-                data = data.records || data.attendance || data.data || [];
+            if (selectedPeriod === 'day') {
+                response = await getDailyAttendanceMetrics({ limit: '100' });
+                if (response.data?.status === 'success') {
+                    setSummary(response.data.data.summary);
+                    setDailyRecords(response.data.data.records || []);
+                }
+            } else if (selectedPeriod === 'week') {
+                response = await getWeeklyAttendanceMetrics({ limit: '100' });
+                if (response.data?.status === 'success') {
+                    setSummary(response.data.data.summary);
+                    setUserMetrics(response.data.data.userMetrics || []);
+                }
+            } else if (selectedPeriod === 'month') {
+                const now = new Date();
+                response = await getMonthlyAttendanceMetrics({
+                    year: now.getFullYear().toString(),
+                    month: (now.getMonth() + 1).toString(),
+                    limit: '100'
+                });
+                if (response.data?.status === 'success') {
+                    setSummary(response.data.data.summary);
+                    setUserMetrics(response.data.data.userMetrics || []);
+                }
             }
-
-            setAttendanceData(Array.isArray(data) ? data : []);
-
-            // Calculate statistics
-            calculateStats(Array.isArray(data) ? data : []);
 
         } catch (error: any) {
             console.error("Failed to fetch attendance data:", error);
-            console.error("Error details:", error.response?.data);
-
-            // If 404, try alternative endpoint
-            if (error.response?.status === 404) {
-                try {
-                    console.log("Trying staff attendance endpoint as fallback...");
-                    const fallbackResponse = await getStaffAttendance() as any;
-                    const fallbackData = fallbackResponse.data?.data || fallbackResponse.data || [];
-                    setAttendanceData(Array.isArray(fallbackData) ? fallbackData : []);
-                    calculateStats(Array.isArray(fallbackData) ? fallbackData : []);
-                } catch (fallbackError) {
-                    console.error("Fallback also failed:", fallbackError);
-                    Alert.alert("Error", "The attendance endpoint is not available. Please contact support.");
-                }
-            } else {
-                Alert.alert("Error", "Failed to load attendance data. Please try again.");
-            }
+            // Fallback empty state is handled by UI
         } finally {
             setLoading(false);
             setRefreshing(false);
         }
-    };
-
-    const calculateStats = (records: AttendanceRecord[]) => {
-        const now = new Date();
-        let filteredRecords = records;
-
-        // Filter by period
-        if (selectedPeriod === 'day') {
-            filteredRecords = records.filter(r => {
-                const recordDate = new Date(r.created_at);
-                return recordDate.toDateString() === now.toDateString();
-            });
-        } else if (selectedPeriod === 'week') {
-            const weekAgo = new Date(now);
-            weekAgo.setDate(now.getDate() - 7);
-            filteredRecords = records.filter(r => new Date(r.created_at) >= weekAgo);
-        } else if (selectedPeriod === 'month') {
-            const monthAgo = new Date(now);
-            monthAgo.setMonth(now.getMonth() - 1);
-            filteredRecords = records.filter(r => new Date(r.created_at) >= monthAgo);
-        }
-
-        // Calculate statistics
-        const totalPresent = filteredRecords.filter(r => r.status?.toLowerCase() === 'present' || r.clock_in).length;
-        const totalAbsent = filteredRecords.filter(r => r.status?.toLowerCase() === 'absent').length;
-        const totalLate = filteredRecords.filter(r => r.status?.toLowerCase() === 'late').length;
-        const totalEarly = filteredRecords.filter(r => r.status?.toLowerCase() === 'early').length;
-
-        setStats({
-            totalPresent,
-            totalAbsent,
-            totalLate,
-            totalEarly,
-            records: filteredRecords
-        });
     };
 
     const handleRefresh = () => {
@@ -167,196 +132,260 @@ export default function ManageAttendanceScreen() {
     };
 
     const formatTime = (timestamp?: string) => {
-        if (!timestamp) return 'N/A';
-        const date = new Date(timestamp);
-        return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-    };
-
-    const formatDate = (timestamp: string) => {
-        const date = new Date(timestamp);
-        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        if (!timestamp) return '--:--';
+        return new Date(timestamp).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
     };
 
     const getStatusColor = (status?: string) => {
-        switch (status?.toLowerCase()) {
-            case 'present': return '#10b981';
-            case 'absent': return '#ef4444';
-            case 'late': return '#f59e0b';
-            case 'early': return '#3b82f6';
+        switch (status?.toUpperCase()) {
+            case 'PRESENT': return '#10b981'; // Green
+            case 'ABSENT': return '#ef4444';  // Red
+            case 'LATE': return '#f59e0b';    // Amber
+            case 'EARLY_EXIT': return '#3b82f6'; // Blue
+            case 'ON_LEAVE': return '#8b5cf6'; // Purple
             default: return colors.textSecondary;
         }
     };
 
     const getStatusIcon = (status?: string) => {
-        switch (status?.toLowerCase()) {
-            case 'present': return 'checkmark-circle';
-            case 'absent': return 'close-circle';
-            case 'late': return 'time';
-            case 'early': return 'exit';
+        switch (status?.toUpperCase()) {
+            case 'PRESENT': return 'checkmark-circle';
+            case 'ABSENT': return 'close-circle';
+            case 'LATE': return 'time';
+            case 'EARLY_EXIT': return 'exit';
+            case 'ON_LEAVE': return 'calendar';
             default: return 'help-circle';
         }
     };
 
-    if (loading && !refreshing) {
-        return (
-            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-                <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-                    <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-                        <Ionicons name="arrow-back" size={24} color={colors.text} />
-                    </TouchableOpacity>
-                    <Text style={[styles.headerTitle, { color: colors.text }]}>Attendance Management</Text>
-                    <View style={{ width: 24 }} />
+    const StatCard = ({ icon, color, value, label }: { icon: any, color: string, value: string | number, label: string }) => (
+        <View style={[styles.statCard, { backgroundColor: colors.card, shadowColor: "#000" }]}>
+            <View style={[styles.statHeader]}>
+                <View style={[styles.statIconContainer, { backgroundColor: color + '15' }]}>
+                    <Ionicons name={icon} size={22} color={color} />
                 </View>
-                <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color={colors.primary} />
-                    <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Loading attendance data...</Text>
-                </View>
-            </SafeAreaView>
-        );
-    }
+                {/* Optional trend indicator could go here */}
+            </View>
+            <View style={styles.statContent}>
+                <Text style={[styles.statValue, { color: colors.text }]}>{value}</Text>
+                <Text style={[styles.statLabel, { color: colors.textSecondary }]}>{label}</Text>
+            </View>
+        </View>
+    );
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-            <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-                <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-                    <Ionicons name="arrow-back" size={24} color={colors.text} />
+            <View style={[styles.header, { backgroundColor: colors.card }]}>
+                <TouchableOpacity onPress={() => router.back()} style={[styles.backButton, { backgroundColor: colors.background }]}>
+                    <Ionicons name="arrow-back" size={20} color={colors.text} />
                 </TouchableOpacity>
-                <Text style={[styles.headerTitle, { color: colors.text }]}>Attendance Management</Text>
-                <TouchableOpacity onPress={handleRefresh}>
-                    <Ionicons name="refresh" size={24} color={colors.primary} />
+                <Text style={[styles.headerTitle, { color: colors.text }]}>Attendance Board</Text>
+                <TouchableOpacity onPress={handleRefresh} style={[styles.refreshButton, { backgroundColor: colors.primary + '15' }]}>
+                    <Ionicons name="sync" size={20} color={colors.primary} />
                 </TouchableOpacity>
             </View>
 
             <ScrollView
                 contentContainerStyle={styles.scrollContent}
-                refreshControl={
-                    <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[colors.primary]} tintColor={colors.primary} />
-                }
+                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[colors.primary]} tintColor={colors.primary} />}
+                showsVerticalScrollIndicator={false}
             >
                 {/* Period Selector */}
-                <View style={styles.periodSelector}>
+                <View style={[styles.periodSelectorDetails, { backgroundColor: colors.card, borderColor: colors.border }]}>
                     {['day', 'week', 'month'].map((period) => (
                         <TouchableOpacity
                             key={period}
+                            activeOpacity={0.7}
                             style={[
-                                styles.periodButton,
-                                { backgroundColor: colors.card, borderColor: colors.border },
-                                selectedPeriod === period && { backgroundColor: colors.primary, borderColor: colors.primary }
+                                styles.periodButtonDetailed,
+                                selectedPeriod === period && [styles.periodButtonActive, { backgroundColor: colors.primary }]
                             ]}
-                            onPress={() => setSelectedPeriod(period as 'day' | 'week' | 'month')}
+                            onPress={() => setSelectedPeriod(period as any)}
                         >
                             <Text style={[
                                 styles.periodButtonText,
-                                { color: colors.textSecondary },
-                                selectedPeriod === period && { color: '#fff' }
+                                { color: selectedPeriod === period ? '#fff' : colors.textSecondary }
                             ]}>
-                                {period.charAt(0).toUpperCase() + period.slice(1)}
+                                {period === 'day' ? 'Daily' : period === 'week' ? 'Weekly' : 'Monthly'}
                             </Text>
                         </TouchableOpacity>
                     ))}
                 </View>
 
-                {/* Statistics Cards */}
-                <View style={styles.statsGrid}>
-                    <View style={[styles.statCard, { backgroundColor: colors.card, shadowColor: colors.border }]}>
-                        <View style={[styles.statIcon, { backgroundColor: '#e6f9f0' }]}>
-                            <Ionicons name="checkmark-circle" size={28} color="#10b981" />
-                        </View>
-                        <Text style={[styles.statValue, { color: '#10b981' }]}>{stats.totalPresent}</Text>
-                        <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Present</Text>
+                {loading && !refreshing ? (
+                    <View style={styles.loadingWrapper}>
+                        <ActivityIndicator size="large" color={colors.primary} />
+                        <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Crunching the numbers...</Text>
                     </View>
-
-                    <View style={[styles.statCard, { backgroundColor: colors.card, shadowColor: colors.border }]}>
-                        <View style={[styles.statIcon, { backgroundColor: '#fee2e2' }]}>
-                            <Ionicons name="close-circle" size={28} color="#ef4444" />
-                        </View>
-                        <Text style={[styles.statValue, { color: '#ef4444' }]}>{stats.totalAbsent}</Text>
-                        <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Absent</Text>
-                    </View>
-
-                    <View style={[styles.statCard, { backgroundColor: colors.card, shadowColor: colors.border }]}>
-                        <View style={[styles.statIcon, { backgroundColor: '#fef3c7' }]}>
-                            <Ionicons name="time" size={28} color="#f59e0b" />
-                        </View>
-                        <Text style={[styles.statValue, { color: '#f59e0b' }]}>{stats.totalLate}</Text>
-                        <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Late</Text>
-                    </View>
-
-                    <View style={[styles.statCard, { backgroundColor: colors.card, shadowColor: colors.border }]}>
-                        <View style={[styles.statIcon, { backgroundColor: '#dbeafe' }]}>
-                            <Ionicons name="exit" size={28} color="#3b82f6" />
-                        </View>
-                        <Text style={[styles.statValue, { color: '#3b82f6' }]}>{stats.totalEarly}</Text>
-                        <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Early Exit</Text>
-                    </View>
-                </View>
-
-                {/* Attendance Records */}
-                <View style={styles.recordsSection}>
-                    <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                        Attendance Records ({stats.records.length})
-                    </Text>
-
-                    {stats.records.length > 0 ? (
-                        stats.records.map((record, index) => (
-                            <View key={record.id || index} style={[styles.recordCard, { backgroundColor: colors.card, shadowColor: colors.border }]}>
-                                <View style={styles.recordHeader}>
-                                    <View style={styles.userInfo}>
-                                        <View style={[styles.userAvatar, { backgroundColor: colors.primaryBackground }]}>
-                                            <Text style={[styles.userAvatarText, { color: colors.primary }]}>
-                                                {record.user?.name?.charAt(0).toUpperCase() || 'U'}
-                                            </Text>
-                                        </View>
-                                        <View>
-                                            <Text style={[styles.userName, { color: colors.text }]}>
-                                                {record.user?.name || 'Unknown User'}
-                                            </Text>
-                                            <Text style={[styles.userRole, { color: colors.textSecondary }]}>
-                                                {record.user?.role || 'Staff'} {record.user?.branch && `• ${record.user.branch.name}`}
-                                            </Text>
-                                        </View>
-                                    </View>
-                                    <View style={[styles.statusBadge, { backgroundColor: getStatusColor(record.status) + '20' }]}>
-                                        <Ionicons name={getStatusIcon(record.status) as any} size={14} color={getStatusColor(record.status)} />
-                                        <Text style={[styles.statusText, { color: getStatusColor(record.status) }]}>
-                                            {record.status || 'N/A'}
-                                        </Text>
-                                    </View>
+                ) : (
+                    <>
+                        {/* Summary Section */}
+                        {summary && (
+                            <View style={styles.statsSection}>
+                                <Text style={[styles.sectionTitle, { color: colors.text }]}>Overview</Text>
+                                <View style={styles.statsGrid}>
+                                    <StatCard
+                                        icon="people"
+                                        color="#10b981"
+                                        value={summary.presentCount || 0}
+                                        label="Present"
+                                    />
+                                    <StatCard
+                                        icon="time"
+                                        color="#f59e0b"
+                                        value={summary.lateCount || 0}
+                                        label="Late"
+                                    />
+                                    <StatCard
+                                        icon="alert-circle"
+                                        color="#ef4444"
+                                        value={summary.absentCount ?? summary.totalRecords ?? 0}
+                                        label={selectedPeriod === 'day' ? "Absent" : "Missing"}
+                                    />
+                                    <StatCard
+                                        icon="speedometer"
+                                        color="#3b82f6"
+                                        value={summary.punctualityRate || '0%'}
+                                        label="On Time"
+                                    />
                                 </View>
+                            </View>
+                        )}
 
-                                <View style={[styles.recordBody, { backgroundColor: colors.background }]}>
-                                    <View style={styles.timeRow}>
-                                        <View style={styles.timeItem}>
-                                            <Ionicons name="log-in" size={16} color={colors.primary} />
-                                            <Text style={[styles.timeLabel, { color: colors.textSecondary }]}>Clock In</Text>
-                                            <Text style={[styles.timeValue, { color: colors.text }]}>{formatTime(record.clock_in)}</Text>
-                                        </View>
-                                        <View style={[styles.timeDivider, { backgroundColor: colors.border }]} />
-                                        <View style={styles.timeItem}>
-                                            <Ionicons name="log-out" size={16} color={colors.error} />
-                                            <Text style={[styles.timeLabel, { color: colors.textSecondary }]}>Clock Out</Text>
-                                            <Text style={[styles.timeValue, { color: colors.text }]}>{formatTime(record.clock_out)}</Text>
-                                        </View>
-                                    </View>
-                                    <Text style={[styles.recordDate, { color: colors.textSecondary }]}>
-                                        {formatDate(record.created_at)}
+                        {/* List Section */}
+                        <View style={styles.listSection}>
+                            <View style={styles.listHeaderDetails}>
+                                <View>
+                                    <Text style={[styles.sectionTitle, { color: colors.text, marginBottom: 4 }]}>
+                                        {selectedPeriod === 'day' ? 'Today\'s Activity' : 'Performance Report'}
+                                    </Text>
+                                    <Text style={[styles.sectionSubtitle, { color: colors.textSecondary }]}>
+                                        {selectedPeriod === 'day'
+                                            ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+                                            : `Tracking employee performance`
+                                        }
+                                    </Text>
+                                </View>
+                                <View style={[styles.countBadge, { backgroundColor: colors.primary + '15' }]}>
+                                    <Text style={[styles.countText, { color: colors.primary }]}>
+                                        {selectedPeriod === 'day' ? dailyRecords.length : userMetrics.length}
                                     </Text>
                                 </View>
                             </View>
-                        ))
-                    ) : (
-                        <View style={[styles.emptyState, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                            <MaterialCommunityIcons name="clock-outline" size={64} color={colors.icon} />
-                            <Text style={[styles.emptyStateText, { color: colors.textSecondary }]}>No attendance records</Text>
-                            <Text style={[styles.emptyStateSubtext, { color: colors.textSecondary }]}>
-                                No attendance data for the selected period
-                            </Text>
+
+                            {selectedPeriod === 'day' ? (
+                                // DAILY RECORDS RENDER
+                                dailyRecords.length > 0 ? (
+                                    dailyRecords.map((record, index) => (
+                                        <View
+                                            key={record.id}
+                                            style={[
+                                                styles.recordCardDetailed,
+                                                { backgroundColor: colors.card, shadowColor: "#000" }
+                                            ]}
+                                        >
+                                            <View style={styles.cardMainRow}>
+                                                <View style={[styles.avatarContainer, { backgroundColor: colors.background }]}>
+                                                    <Text style={[styles.avatarText, { color: colors.text }]}>
+                                                        {record.userName.charAt(0)}
+                                                    </Text>
+                                                    <View style={[styles.statusDot, { backgroundColor: getStatusColor(record.status) }]} />
+                                                </View>
+
+                                                <View style={styles.userInfoCol}>
+                                                    <Text style={[styles.userNameText, { color: colors.text }]} numberOfLines={1}>{record.userName}</Text>
+                                                    <View style={styles.metaRow}>
+                                                        <Ionicons name="business-outline" size={12} color={colors.textSecondary} />
+                                                        <Text style={[styles.userBranchText, { color: colors.textSecondary }]} numberOfLines={1}>
+                                                            {record.branch}
+                                                        </Text>
+                                                    </View>
+                                                </View>
+
+                                                <View style={[styles.statusPill, { backgroundColor: getStatusColor(record.status) + '15' }]}>
+                                                    <Text style={[styles.statusPillText, { color: getStatusColor(record.status) }]}>{record.status}</Text>
+                                                </View>
+                                            </View>
+
+                                            <View style={[styles.timeGrid, { borderColor: colors.border }]}>
+                                                <View style={styles.timeBlock}>
+                                                    <Text style={[styles.timeLabelSmall, { color: colors.textSecondary }]}>CLOCK IN</Text>
+                                                    <Text style={[styles.timeValueLarge, { color: colors.text }]}>{formatTime(record.clockIn)}</Text>
+                                                </View>
+                                                <View style={[styles.timeDividerVertical, { backgroundColor: colors.border }]} />
+                                                <View style={styles.timeBlock}>
+                                                    <Text style={[styles.timeLabelSmall, { color: colors.textSecondary }]}>CLOCK OUT</Text>
+                                                    <Text style={[styles.timeValueLarge, { color: colors.text }]}>{formatTime(record.clockOut)}</Text>
+                                                </View>
+                                                <View style={[styles.timeDividerVertical, { backgroundColor: colors.border }]} />
+                                                <View style={styles.timeBlock}>
+                                                    <Text style={[styles.timeLabelSmall, { color: colors.textSecondary }]}>DURATION</Text>
+                                                    <Text style={[styles.timeValueLarge, { color: colors.primary, fontWeight: '800' }]}>{record.hoursWorked}h</Text>
+                                                </View>
+                                            </View>
+                                        </View>
+                                    ))
+                                ) : (
+                                    <View style={styles.emptyContainerDetails}>
+                                        <MaterialCommunityIcons name="clock-outline" size={48} color={colors.textSecondary + '50'} />
+                                        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No activity recorded today</Text>
+                                    </View>
+                                )
+                            ) : (
+                                // WEEKLY/MONTHLY METRICS RENDER
+                                userMetrics.length > 0 ? (
+                                    userMetrics.map((metric) => (
+                                        <View key={metric.userId} style={[styles.recordCardDetailed, { backgroundColor: colors.card, shadowColor: "#000" }]}>
+                                            <View style={styles.cardMainRow}>
+                                                <View style={[styles.avatarContainer, { backgroundColor: colors.background }]}>
+                                                    <Text style={[styles.avatarText, { color: colors.text }]}>
+                                                        {metric.userName.charAt(0)}
+                                                    </Text>
+                                                </View>
+
+                                                <View style={styles.userInfoCol}>
+                                                    <Text style={[styles.userNameText, { color: colors.text }]} numberOfLines={1}>{metric.userName}</Text>
+                                                    <Text style={[styles.userBranchText, { color: colors.textSecondary }]}>{metric.department || 'General Staff'}</Text>
+                                                </View>
+
+                                                <View style={styles.ratingBox}>
+                                                    <Text style={[styles.ratingValue, { color: parseFloat(metric.attendanceRate) > 85 ? '#10b981' : parseFloat(metric.attendanceRate) > 50 ? '#f59e0b' : '#ef4444' }]}>
+                                                        {metric.attendanceRate}
+                                                    </Text>
+                                                    <Text style={[styles.ratingLabel, { color: colors.textSecondary }]}>Rate</Text>
+                                                </View>
+                                            </View>
+
+                                            <View style={[styles.statsRow, { backgroundColor: colors.background }]}>
+                                                <View style={styles.statItemCompact}>
+                                                    <View style={[styles.iconDot, { backgroundColor: '#10b981' }]} />
+                                                    <Text style={[styles.statValCompact, { color: colors.text }]}>{metric.presentDays} Days</Text>
+                                                </View>
+                                                <View style={styles.statItemCompact}>
+                                                    <View style={[styles.iconDot, { backgroundColor: '#f59e0b' }]} />
+                                                    <Text style={[styles.statValCompact, { color: colors.text }]}>{metric.lateDays} Late</Text>
+                                                </View>
+                                                <View style={styles.statItemCompact}>
+                                                    <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
+                                                    <Text style={[styles.statValCompact, { color: colors.text }]}>{metric.totalHours} hrs</Text>
+                                                </View>
+                                            </View>
+                                        </View>
+                                    ))
+                                ) : (
+                                    <View style={styles.emptyContainerDetails}>
+                                        <Ionicons name="stats-chart" size={48} color={colors.textSecondary + '50'} />
+                                        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No performance data found</Text>
+                                    </View>
+                                )
+                            )}
                         </View>
-                    )}
-                </View>
+                    </>
+                )}
             </ScrollView>
         </SafeAreaView>
     );
+
 }
 
 const styles = StyleSheet.create({
@@ -372,181 +401,266 @@ const styles = StyleSheet.create({
         borderBottomWidth: 1,
         paddingTop: Platform.OS === 'android' ? 40 : 15,
     },
-    backButton: {
-        padding: 4,
-    },
     headerTitle: {
         fontSize: 18,
-        fontWeight: '700',
+        fontWeight: 'bold',
     },
-    loadingContainer: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    loadingText: {
-        marginTop: 10,
-        fontSize: 16,
-    },
-    scrollContent: {
-        padding: 20,
-    },
-    periodSelector: {
-        flexDirection: 'row',
-        gap: 10,
-        marginBottom: 20,
-    },
-    periodButton: {
-        flex: 1,
-        paddingVertical: 12,
+    refreshButton: {
+        width: 36,
+        height: 36,
         borderRadius: 12,
         alignItems: 'center',
-        borderWidth: 2,
+        justifyContent: 'center',
     },
-    periodButtonText: {
-        fontSize: 14,
-        fontWeight: '600',
+    periodSelectorDetails: {
+        flexDirection: 'row',
+        padding: 4,
+        borderRadius: 16,
+        marginBottom: 20,
+        borderWidth: 1,
+    },
+    periodButtonDetailed: {
+        flex: 1,
+        paddingVertical: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: 12,
+    },
+    periodButtonActive: {
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 3,
+        elevation: 2,
+    },
+    loadingWrapper: {
+        padding: 60,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    statsSection: {
+        marginBottom: 24,
     },
     statsGrid: {
         flexDirection: 'row',
         flexWrap: 'wrap',
         gap: 12,
-        marginBottom: 25,
     },
     statCard: {
         width: '48%',
         padding: 16,
-        borderRadius: 16,
-        alignItems: 'center',
+        borderRadius: 20,
         elevation: 3,
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.08,
+        shadowRadius: 12,
+        justifyContent: 'space-between',
+        minHeight: 110,
     },
-    statIcon: {
-        width: 56,
-        height: 56,
-        borderRadius: 28,
-        justifyContent: 'center',
+    statHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        marginBottom: 12,
+    },
+    statIconContainer: {
+        width: 38,
+        height: 38,
+        borderRadius: 14,
         alignItems: 'center',
-        marginBottom: 10,
+        justifyContent: 'center',
+    },
+    statContent: {
+        gap: 2,
     },
     statValue: {
-        fontSize: 28,
+        fontSize: 26,
         fontWeight: '800',
-        marginBottom: 4,
+        letterSpacing: -0.5,
     },
     statLabel: {
         fontSize: 13,
         fontWeight: '600',
     },
-    recordsSection: {
-        marginBottom: 20,
-    },
-    sectionTitle: {
-        fontSize: 18,
-        fontWeight: '700',
-        marginBottom: 15,
-    },
-    recordCard: {
-        borderRadius: 16,
-        padding: 16,
-        marginBottom: 12,
-        elevation: 2,
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 4,
-    },
-    recordHeader: {
+    listHeaderDetails: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 12,
+        alignItems: 'flex-end',
+        marginBottom: 16,
+        paddingHorizontal: 4,
     },
-    userInfo: {
+    sectionSubtitle: {
+        fontSize: 13,
+        marginTop: 2,
+    },
+    countBadge: {
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 20,
+    },
+    recordCardDetailed: {
+        borderRadius: 20,
+        padding: 16,
+        marginBottom: 14,
+        elevation: 2,
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.06,
+        shadowRadius: 8,
+    },
+    cardMainRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        flex: 1,
+        marginBottom: 16,
     },
-    userAvatar: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        justifyContent: 'center',
+    avatarContainer: {
+        width: 48,
+        height: 48,
+        borderRadius: 18,
         alignItems: 'center',
-        marginRight: 12,
+        justifyContent: 'center',
+        position: 'relative',
+        marginRight: 14,
     },
-    userAvatarText: {
+    avatarText: {
         fontSize: 18,
         fontWeight: '700',
     },
-    userName: {
+    statusDot: {
+        width: 12,
+        height: 12,
+        borderRadius: 6,
+        position: 'absolute',
+        bottom: -2,
+        right: -2,
+        borderWidth: 2,
+        borderColor: '#fff',
+    },
+    userInfoCol: {
+        flex: 1,
+        justifyContent: 'center',
+    },
+    userNameText: {
         fontSize: 16,
         fontWeight: '700',
-    },
-    userRole: {
-        fontSize: 12,
-        marginTop: 2,
-    },
-    statusBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        borderRadius: 12,
-        gap: 4,
-    },
-    statusText: {
-        fontSize: 11,
-        fontWeight: '800',
-        textTransform: 'uppercase',
-    },
-    recordBody: {
-        borderRadius: 12,
-        padding: 12,
-    },
-    timeRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginBottom: 8,
-    },
-    timeItem: {
-        flex: 1,
-        alignItems: 'center',
-    },
-    timeDivider: {
-        width: 1,
-        height: 40,
-    },
-    timeLabel: {
-        fontSize: 11,
-        marginTop: 4,
         marginBottom: 2,
     },
-    timeValue: {
-        fontSize: 16,
+    metaRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+    },
+    userBranchText: {
+        fontSize: 12,
+        fontWeight: '500',
+    },
+    statusPill: {
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 10,
+    },
+    statusPillText: {
+        fontSize: 11,
+        fontWeight: '700',
+        textTransform: 'uppercase',
+    },
+    timeGrid: {
+        flexDirection: 'row',
+        borderTopWidth: 1,
+        paddingTop: 16,
+        alignItems: 'center',
+    },
+    timeBlock: {
+        flex: 1,
+        alignItems: 'center',
+        gap: 4,
+    },
+    timeDividerVertical: {
+        width: 1,
+        height: 24,
+        opacity: 0.5,
+    },
+    timeLabelSmall: {
+        fontSize: 10,
+        fontWeight: '700',
+        opacity: 0.7,
+    },
+    timeValueLarge: {
+        fontSize: 15,
         fontWeight: '700',
     },
-    recordDate: {
-        fontSize: 12,
-        textAlign: 'center',
+    ratingBox: {
+        alignItems: 'flex-end',
     },
-    emptyState: {
+    ratingValue: {
+        fontSize: 18,
+        fontWeight: '800',
+    },
+    ratingLabel: {
+        fontSize: 10,
+        fontWeight: '600',
+    },
+    statsRow: {
+        flexDirection: 'row',
+        borderRadius: 14,
+        padding: 10,
+        justifyContent: 'space-around',
+        alignItems: 'center',
+    },
+    statItemCompact: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+    iconDot: {
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+    },
+    statValCompact: {
+        fontSize: 13,
+        fontWeight: '600',
+    },
+    emptyContainerDetails: {
         alignItems: 'center',
         justifyContent: 'center',
         padding: 40,
-        borderRadius: 16,
         borderWidth: 1,
         borderStyle: 'dashed',
+        borderColor: '#ccc',
+        borderRadius: 20,
+        marginTop: 10,
     },
-    emptyStateText: {
-        fontSize: 18,
-        fontWeight: '600',
-        marginTop: 15,
-    },
-    emptyStateSubtext: {
+    emptyText: {
+        marginTop: 12,
         fontSize: 14,
-        marginTop: 8,
-        textAlign: 'center',
+        fontWeight: '500',
+    },
+    // Missing Styles Added Below
+    backButton: {
+        padding: 4,
+    },
+    scrollContent: {
+        padding: 20,
+        paddingBottom: 40,
+    },
+    periodButtonText: {
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    loadingText: {
+        marginTop: 12,
+        fontSize: 14,
+    },
+    sectionTitle: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        marginBottom: 16,
+    },
+    listSection: {
+        flex: 1,
+    },
+    countText: {
+        fontSize: 12,
+        fontWeight: 'bold',
     },
 });

@@ -29,15 +29,9 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="Login"
-        options={{
-          href: null,
-        }}
-      />
-      <Tabs.Screen
         name="Dashboard"
         options={{
-          title: 'Workplace',
+          title: 'Home',
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
         }}
       />
@@ -51,14 +45,19 @@ export default function TabLayout() {
           href: isAdmin ? undefined : null,
         }}
       />
-      {/* Account tab - Only visible to GENERAL_STAFF */}
+      {/* Attendance tab - Visible to all users */}
+      <Tabs.Screen
+        name="Attendance"
+        options={{
+          title: 'Attendance',
+          tabBarIcon: ({ color }) => <IconSymbol size={28} name="clock.fill" color={color} />,
+        }}
+      />
+      {/* Account tab - Hidden, accessible from drawer */}
       <Tabs.Screen
         name="Account"
         options={{
-          title: 'Account',
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="person.circle.fill" color={color} />,
-          // Show this tab only for GENERAL_STAFF users
-          href: isGeneralStaff ? undefined : null,
+          href: null, // Hide from tab bar
         }}
       />
       <Tabs.Screen

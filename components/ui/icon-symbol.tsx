@@ -21,6 +21,7 @@ const MAPPING = {
   'person.circle.fill': 'account-circle',
   'ticket.fill': 'confirmation-number',
   'clipboard.fill': 'assignment',
+  'clock.fill': 'access-time',
 } as const;
 
 type IconSymbolName = keyof typeof MAPPING;

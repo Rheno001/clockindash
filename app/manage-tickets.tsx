@@ -429,7 +429,7 @@ export default function TicketManagementScreen() {
 
     // Roles Logic
     // CEO, ME_QC, DEPARTMENT_HEAD, HOD are management
-    const isManagement = userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD', 'GENERAL_STAFF'].includes(userRole);
+    const isManagement = userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole);
     // Only CEO/ME_QC are super admins who can resolve disputes
     const isSuperAdmin = userRole && ['CEO', 'ME_QC'].includes(userRole);
 

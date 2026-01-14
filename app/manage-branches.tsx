@@ -1,21 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import { useTheme } from '@/contexts/ThemeContext';
+import { getBranchDetails, getBranches, setAuthToken } from '@/services/api';
+import { getToken } from '@/services/auth';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
 import {
-    View,
-    Text,
-    StyleSheet,
-    ScrollView,
-    TouchableOpacity,
     ActivityIndicator,
+    Alert,
     RefreshControl,
     SafeAreaView,
+    ScrollView,
     StatusBar,
-    Alert,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { getBranches, getBranchEmployees, setAuthToken } from '@/services/api';
-import { getToken } from '@/services/auth';
-import { useTheme } from '@/contexts/ThemeContext';
 
 interface Employee {
     id: string;
@@ -116,28 +116,18 @@ export default function BranchesScreen() {
             const branchesWithEmployees = await Promise.all(
                 branchesData.map(async (branch) => {
                     try {
-                        const empResponse = await getBranchEmployees(branch.id) as any;
-                        let employeesData: Employee[] = [];
-                        let total = 0;
+                        // Use getBranchDetails which returns branch info + employees
+                        const response = await getBranchDetails(branch.id, { limit: 100 }) as any;
 
-                        if (empResponse?.data) {
-                            if (Array.isArray(empResponse.data)) {
-                                employeesData = empResponse.data;
-                                total = employeesData.length;
-                            } else if (empResponse.data.data && Array.isArray(empResponse.data.data)) {
-                                employeesData = empResponse.data.data;
-                                total = empResponse.data.total || employeesData.length;
-                            }
+                        // Backend returns { status: "success", data: { ...branch, employees: { data: [...] } } }
+                        const detailedBranch = response?.data?.data || response?.data;
+
+                        if (detailedBranch) {
+                            return detailedBranch;
                         }
 
-                        return {
-                            ...branch,
-                            employees: {
-                                total: total,
-                                count: employeesData.length,
-                                data: employeesData
-                            }
-                        };
+                        // Fallback
+                        return branch;
                     } catch (empErr) {
                         console.warn(`Failed to fetch employees for branch ${branch.name}:`, empErr);
                         return branch; // Return branch without extra employee info if fetch fails
@@ -240,9 +230,19 @@ export default function BranchesScreen() {
                     <Ionicons name="arrow-back" size={24} color={colors.text} />
                     <Text style={[styles.headerTitle, { color: colors.text }]}>All Branches</Text>
                 </TouchableOpacity>
-                <TouchableOpacity onPress={handleRefresh}>
-                    <Ionicons name="refresh" size={24} color={colors.text} />
-                </TouchableOpacity>
+                <View style={styles.headerActions}>
+                    <TouchableOpacity 
+                        style={styles.createButton}
+                        onPress={() => router.push('/create-branch')}
+                        activeOpacity={0.8}
+                    >
+                        <Ionicons name="add-circle" size={22} color="#fff" style={{ marginRight: 6 }} />
+                        <Text style={styles.createButtonText}>Create Branch</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={handleRefresh} style={styles.refreshButton}>
+                        <Ionicons name="refresh" size={24} color={colors.text} />
+                    </TouchableOpacity>
+                </View>
             </View>
 
             <ScrollView
@@ -270,7 +270,17 @@ export default function BranchesScreen() {
 
                 {/* Branches List */}
                 <View style={styles.branchesSection}>
-                    <Text style={[styles.sectionTitle, { color: colors.text }]}>Branches</Text>
+                    <View style={styles.sectionHeaderRow}>
+                        <Text style={[styles.sectionTitle, { color: colors.text }]}>Branches</Text>
+                        <TouchableOpacity 
+                            style={[styles.createButtonInline, { backgroundColor: colors.primary }]}
+                            onPress={() => router.push('/create-branch')}
+                            activeOpacity={0.8}
+                        >
+                            <Ionicons name="add-circle" size={18} color="#fff" style={{ marginRight: 4 }} />
+                            <Text style={styles.createButtonInlineText}>New Branch</Text>
+                        </TouchableOpacity>
+                    </View>
 
                     {branches.length === 0 ? (
                         <View style={[styles.emptyState, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -279,6 +289,13 @@ export default function BranchesScreen() {
                             <Text style={[styles.emptyStateSubtext, { color: colors.textSecondary }]}>
                                 There are no branches registered in the system yet.
                             </Text>
+                            <TouchableOpacity 
+                                style={[styles.emptyStateButton, { backgroundColor: colors.primary }]} 
+                                onPress={() => router.push('/create-branch')}
+                            >
+                                <Ionicons name="add" size={20} color="#fff" style={{ marginRight: 8 }} />
+                                <Text style={styles.emptyStateButtonText}>Create Your First Branch</Text>
+                            </TouchableOpacity>
                         </View>
                     ) : (
                         branches.map((branch) => {
@@ -414,6 +431,34 @@ const styles = StyleSheet.create({
         marginLeft: 10,
         color: '#333',
     },
+    headerActions: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    createButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#10b981',
+        paddingHorizontal: 18,
+        paddingVertical: 10,
+        borderRadius: 10,
+        marginRight: 12,
+        shadowColor: '#10b981',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.3,
+        shadowRadius: 4,
+        elevation: 3,
+    },
+    createButtonText: {
+        color: '#fff',
+        fontSize: 15,
+        fontWeight: '700',
+        letterSpacing: 0.3,
+    },
+    refreshButton: {
+        padding: 4,
+    },
     scrollContent: {
         padding: 20,
     },
@@ -456,11 +501,35 @@ const styles = StyleSheet.create({
     branchesSection: {
         marginBottom: 20,
     },
+    sectionHeaderRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 15,
+    },
     sectionTitle: {
         fontSize: 18,
         fontWeight: 'bold',
         color: '#333',
-        marginBottom: 15,
+    },
+    createButtonInline: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#10b981',
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        borderRadius: 8,
+        shadowColor: '#10b981',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.2,
+        shadowRadius: 3,
+        elevation: 2,
+    },
+    createButtonInlineText: {
+        color: '#fff',
+        fontSize: 13,
+        fontWeight: '600',
     },
     branchCard: {
         backgroundColor: '#fff',
@@ -598,5 +667,19 @@ const styles = StyleSheet.create({
         color: '#999',
         marginTop: 8,
         textAlign: 'center',
+    },
+    emptyStateButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#10b981',
+        paddingHorizontal: 20,
+        paddingVertical: 12,
+        borderRadius: 10,
+        marginTop: 20,
+    },
+    emptyStateButtonText: {
+        color: '#fff',
+        fontSize: 15,
+        fontWeight: '600',
     },
 });

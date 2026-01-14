@@ -1,23 +1,23 @@
-import React, { useState, useEffect } from "react";
+import { useAuth } from "@/contexts/AuthContext";
+import { useTheme } from "@/contexts/ThemeContext";
+import { getCurrentUser, getUserById, setAuthToken } from "@/services/api";
+import { getToken } from "@/services/auth";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import React, { useEffect, useState } from "react";
 import {
-    View,
-    Text,
-    StyleSheet,
-    ScrollView,
-    SafeAreaView,
-    StatusBar,
-    TouchableOpacity,
     ActivityIndicator,
     Alert,
     RefreshControl,
+    SafeAreaView,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
     Switch,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { getCurrentUser, getUserById, setAuthToken, api } from "@/services/api";
-import { getToken, getUserId } from "@/services/auth";
-import { useAuth } from "@/contexts/AuthContext";
-import { useTheme } from "@/contexts/ThemeContext";
 
 interface UserProfile {
     id: string;
@@ -74,7 +74,7 @@ export default function AccountScreen() {
             const token = await getToken();
             if (!token) {
                 Alert.alert("Session Expired", "Please log in again.", [
-                    { text: "OK", onPress: () => router.replace("/(tabs)/Login" as any) },
+                    { text: "OK", onPress: () => logout() },
                 ]);
                 return;
             }
@@ -84,79 +84,52 @@ export default function AccountScreen() {
 
             let profile = null;
 
-            // Use the specific user ID provided
-            const SPECIFIC_USER_ID = "0c215718-d88f-4fa9-90b3-7eabd13f4843";
-
-            // Strategy 1: Try using the specific user ID directly
+            // Strategy 1: Try /api/users/me (Primary)
             try {
-                console.log("Fetching profile with specific user ID:", SPECIFIC_USER_ID);
-                const userResponse = await getUserById(SPECIFIC_USER_ID) as any;
-                console.log("Response received, parsing data...");
+                const response = await getCurrentUser() as any;
+                console.log("Response from /api/users/me received");
 
-
-                if (userResponse?.data?.data) {
-                    profile = userResponse.data.data;
-                } else if (userResponse?.data) {
-                    profile = userResponse.data;
-                } else if (userResponse) {
-                    profile = userResponse;
+                if (response?.data?.data) {
+                    profile = response.data.data;
+                } else if (response?.data) {
+                    profile = response.data;
+                } else if (response) {
+                    profile = response;
                 }
 
                 if (profile && (profile.id || profile._id || profile.name)) {
-                    console.log("✓ Profile loaded from /api/users/{id} with specific ID");
+                    console.log("✓ Profile loaded from /api/users/me");
                 } else {
-                    throw new Error("Invalid profile data structure");
+                    throw new Error("Invalid profile data from /api/users/me");
                 }
-            } catch (err: any) {
-                console.log("Specific ID failed, trying /api/users/me...", err?.message);
+            } catch (meErr: any) {
+                console.log("/api/users/me failed, trying JWT decode...", meErr?.message);
 
-                // Strategy 2: Fallback to /api/users/me
+                // Strategy 2: Decode JWT token and use that ID (Fallback)
                 try {
-                    const response = await getCurrentUser() as any;
-                    console.log("Response from /api/users/me received");
+                    const decodedToken = decodeJWT(token);
+                    if (decodedToken?.id) {
+                        console.log("Decoded user ID from token:", decodedToken.id);
+                        const tokenUserResponse = await getUserById(decodedToken.id) as any;
+                        console.log("Response from /api/users/{tokenId} received");
 
-                    if (response?.data?.data) {
-                        profile = response.data.data;
-                    } else if (response?.data) {
-                        profile = response.data;
-                    } else if (response) {
-                        profile = response;
-                    }
-
-                    if (profile && (profile.id || profile._id || profile.name)) {
-                        console.log("✓ Profile loaded from /api/users/me");
-                    } else {
-                        throw new Error("Invalid profile data from /api/users/me");
-                    }
-                } catch (meErr: any) {
-                    console.log("/api/users/me also failed, trying JWT decode...", meErr?.message);
-
-                    // Strategy 3: Decode JWT token and use that ID
-                    try {
-                        const decodedToken = decodeJWT(token);
-                        if (decodedToken?.id) {
-                            console.log("Decoded user ID from token:", decodedToken.id);
-                            const tokenUserResponse = await getUserById(decodedToken.id) as any;
-                            console.log("Response from /api/users/{tokenId} received");
-
-                            if (tokenUserResponse?.data?.data) {
-                                profile = tokenUserResponse.data.data;
-                            } else if (tokenUserResponse?.data) {
-                                profile = tokenUserResponse.data;
-                            } else if (tokenUserResponse) {
-                                profile = tokenUserResponse;
-                            }
-
-                            if (profile && (profile.id || profile._id || profile.name)) {
-                                console.log("✓ Profile loaded from JWT token user ID");
-                            }
-                        } else {
-                            throw new Error("Could not decode user ID from token");
+                        if (tokenUserResponse?.data?.data) {
+                            profile = tokenUserResponse.data.data;
+                        } else if (tokenUserResponse?.data) {
+                            profile = tokenUserResponse.data;
+                        } else if (tokenUserResponse) {
+                            profile = tokenUserResponse;
                         }
-                    } catch (jwtErr) {
-                        console.error("All strategies failed:", jwtErr);
-                        throw err; // Throw the original error
+
+                        if (profile && (profile.id || profile._id || profile.name)) {
+                            console.log("✓ Profile loaded from JWT token user ID");
+                        }
+                    } else {
+                        throw new Error("Could not decode user ID from token");
                     }
+                } catch (jwtErr) {
+                    console.error("All loading strategies failed:", jwtErr);
+                    throw meErr; // Throw the original error from getCurrentUser logic
                 }
             }
 
@@ -166,17 +139,15 @@ export default function AccountScreen() {
                 console.log("User:", profile.name, "| Role:", profile.role);
             } else {
                 console.error("❌ Profile data invalid:", profile);
-                throw new Error("No valid profile data received from any endpoint");
+                throw new Error("No valid profile data received");
             }
         } catch (error: any) {
             console.error("❌ Failed to load profile:", error?.message);
             console.error("Error Status:", error?.response?.status);
-            console.error("Error Data:", error?.response?.data);
-            console.error("Error URL:", error?.config?.url);
 
             if (error?.response?.status === 401) {
                 Alert.alert("Session Expired", "Please log in again.", [
-                    { text: "OK", onPress: () => router.replace("/(tabs)/Login" as any) },
+                    { text: "OK", onPress: () => logout() },
                 ]);
             } else if (error?.response?.status === 404) {
                 Alert.alert(
@@ -291,12 +262,17 @@ export default function AccountScreen() {
         <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
             <StatusBar barStyle={actualTheme === 'dark' ? "light-content" : "light-content"} backgroundColor="#008751" />
 
-            {/* Standard Header with Theme Support - Keeping the green header for brand identity */}
-            <View style={styles.header}>
-                <Text style={styles.headerTitle}>My Profile</Text>
-                <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
-                    <Ionicons name="log-out-outline" size={24} color="#fff" />
-                </TouchableOpacity>
+            {/* Enhanced Header with Theme Support */}
+            <View style={[styles.header, { backgroundColor: colors.primary }]}>
+                <View style={styles.headerContent}>
+                    <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+                        <Ionicons name="arrow-back" size={24} color="#fff" />
+                    </TouchableOpacity>
+                    <Text style={styles.headerTitle}>My Profile</Text>
+                    <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
+                        <Ionicons name="log-out-outline" size={24} color="#fff" />
+                    </TouchableOpacity>
+                </View>
             </View>
 
             <ScrollView
@@ -447,19 +423,60 @@ export default function AccountScreen() {
                     </View>
                 </View>
 
+                {/* Quick Actions Section */}
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>QUICK ACTIONS</Text>
+                    <View style={[styles.card, { backgroundColor: colors.card }]}>
+                        <TouchableOpacity
+                            style={[styles.actionRow, { borderBottomColor: colors.border }]}
+                            onPress={() => router.push("/Attendance")}
+                        >
+                            <View style={styles.actionRowLeft}>
+                                <View style={[styles.actionIconContainer, { backgroundColor: colors.primary + '15' }]}>
+                                    <Ionicons name="time-outline" size={20} color={colors.primary} />
+                                </View>
+                                <View style={styles.actionTextContainer}>
+                                    <Text style={[styles.actionTitle, { color: colors.text }]}>View Attendance</Text>
+                                    <Text style={[styles.actionSubtitle, { color: colors.textSecondary }]}>Check your attendance metrics</Text>
+                                </View>
+                            </View>
+                            <Ionicons name="chevron-forward" size={20} color={colors.icon} />
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={[styles.actionRow, { borderBottomColor: colors.border }]}
+                            onPress={() => router.push("/my-reports")}
+                        >
+                            <View style={styles.actionRowLeft}>
+                                <View style={[styles.actionIconContainer, { backgroundColor: colors.primary + '15' }]}>
+                                    <Ionicons name="document-text-outline" size={20} color={colors.primary} />
+                                </View>
+                                <View style={styles.actionTextContainer}>
+                                    <Text style={[styles.actionTitle, { color: colors.text }]}>My Reports</Text>
+                                    <Text style={[styles.actionSubtitle, { color: colors.textSecondary }]}>View your reports and analytics</Text>
+                                </View>
+                            </View>
+                            <Ionicons name="chevron-forward" size={20} color={colors.icon} />
+                        </TouchableOpacity>
+                    </View>
+                </View>
+
                 {/* Settings Section */}
                 <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>SETTINGS</Text>
+                    <Text style={styles.sectionTitle}>PREFERENCES</Text>
                     <View style={[styles.card, { backgroundColor: colors.card }]}>
                         <View style={[styles.infoRow, { borderBottomWidth: 0, alignItems: 'center', justifyContent: 'space-between', borderBottomColor: colors.border }]}>
                             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                                 <View style={styles.infoIconContainer}>
-                                    <Ionicons name={actualTheme === 'dark' ? "moon" : "moon-outline"} size={20} color="#008751" />
+                                    <Ionicons name={actualTheme === 'dark' ? "moon" : "moon-outline"} size={20} color={colors.primary} />
                                 </View>
-                                <Text style={[styles.infoValue, { color: colors.text }]}>Dark Mode</Text>
+                                <View style={styles.actionTextContainer}>
+                                    <Text style={[styles.actionTitle, { color: colors.text }]}>Dark Mode</Text>
+                                    <Text style={[styles.actionSubtitle, { color: colors.textSecondary }]}>Toggle dark theme</Text>
+                                </View>
                             </View>
                             <Switch
-                                trackColor={{ false: "#767577", true: "#008751" }}
+                                trackColor={{ false: "#767577", true: colors.primary }}
                                 thumbColor={"#f4f3f4"}
                                 ios_backgroundColor="#3e3e3e"
                                 onValueChange={(val) => setTheme(val ? 'dark' : 'light')}
@@ -471,9 +488,14 @@ export default function AccountScreen() {
 
                 {/* Action Buttons */}
                 <View style={styles.section}>
-                    <TouchableOpacity style={[styles.actionButton, { backgroundColor: colors.card }]} onPress={handleLogout}>
-                        <Ionicons name="log-out-outline" size={22} color="#dc2626" />
-                        <Text style={styles.actionButtonText}>Logout</Text>
+                    <TouchableOpacity
+                        style={[styles.actionButton, { backgroundColor: colors.card, borderColor: '#dc2626' }]}
+                        onPress={handleLogout}
+                    >
+                        <View style={[styles.logoutIconContainer, { backgroundColor: '#fee2e2' }]}>
+                            <Ionicons name="log-out-outline" size={22} color="#dc2626" />
+                        </View>
+                        <Text style={[styles.actionButtonText, { color: '#dc2626' }]}>Logout</Text>
                         <Ionicons name="chevron-forward" size={20} color="#dc2626" />
                     </TouchableOpacity>
                 </View>
@@ -527,15 +549,22 @@ const styles = StyleSheet.create({
     header: {
         backgroundColor: "#008751",
         paddingHorizontal: 20,
-        paddingVertical: 20,
+        paddingVertical: 16,
+    },
+    headerContent: {
         flexDirection: "row",
         justifyContent: "space-between",
         alignItems: "center",
     },
+    backButton: {
+        padding: 8,
+    },
     headerTitle: {
-        fontSize: 24,
+        fontSize: 20,
         fontWeight: "700",
         color: "#fff",
+        flex: 1,
+        textAlign: 'center',
     },
     logoutButton: {
         padding: 8,
@@ -655,20 +684,59 @@ const styles = StyleSheet.create({
         flexDirection: "row",
         alignItems: "center",
         backgroundColor: "#fff",
-        padding: 16,
+        padding: 18,
         borderRadius: 12,
+        borderWidth: 1,
         elevation: 2,
         shadowColor: "#000",
         shadowOffset: { width: 0, height: 1 },
         shadowOpacity: 0.05,
         shadowRadius: 4,
     },
+    actionRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingVertical: 16,
+        borderBottomWidth: 1,
+    },
+    actionRowLeft: {
+        flexDirection: "row",
+        alignItems: "center",
+        flex: 1,
+    },
+    actionIconContainer: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        justifyContent: "center",
+        alignItems: "center",
+        marginRight: 12,
+    },
+    actionTextContainer: {
+        flex: 1,
+    },
+    actionTitle: {
+        fontSize: 15,
+        fontWeight: "600",
+        marginBottom: 2,
+    },
+    actionSubtitle: {
+        fontSize: 12,
+    },
+    logoutIconContainer: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        justifyContent: "center",
+        alignItems: "center",
+        marginRight: 12,
+    },
     actionButtonText: {
         flex: 1,
         fontSize: 16,
         color: "#dc2626",
         fontWeight: "600",
-        marginLeft: 12,
     },
     footer: {
         alignItems: "center",

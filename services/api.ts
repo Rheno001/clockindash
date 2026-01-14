@@ -61,12 +61,26 @@ export const getAttendanceStats = (params?: { period?: 'day' | 'week' | 'month';
 export const getMyAttendanceMetrics = (params?: { period?: string; startDate?: string; endDate?: string }) =>
   api.get("/api/attendance/my-metrics", { params });
 
+// Admin: Get Aggregated Metrics (Daily, Weekly, Monthly)
+export const getDailyAttendanceMetrics = (params?: { date?: string; branchId?: string; departmentId?: string; page?: string; limit?: string }) =>
+  api.get("/api/attendance/metrics/daily", { params });
+
+export const getWeeklyAttendanceMetrics = (params?: { weekStart?: string; branchId?: string; departmentId?: string; page?: string; limit?: string }) =>
+  api.get("/api/attendance/metrics/weekly", { params });
+
+export const getMonthlyAttendanceMetrics = (params?: { year?: string; month?: string; branchId?: string; departmentId?: string; page?: string; limit?: string }) =>
+  api.get("/api/attendance/metrics/monthly", { params });
+
 // Branch endpoints
 export const createBranch = (payload: any) => api.post("/api/branches", payload);
 export const getBranches = () => api.get("/api/lookups/branches");
-export const getBranchDetails = (id: string) => api.get(`/api/branches/${id}`);
-export const getBranchEmployees = (id: string) => api.get(`/api/branches/${id}/employees`);
+// Optimized endpoint for mobile caching - returns all branches with GPS data for geofencing
+export const getBranchLocations = () => api.get("/api/lookups/branches/locations");
+export const getBranchDetails = (id: string, params?: { limit?: number; page?: number }) => api.get(`/api/branches/${id}`, { params });
+
 export const deleteBranch = (id: string) => api.delete(`/api/branches/${id}`);
+export const updateBranch = (id: string, payload: { name?: string; location_city?: string; address?: string; gps_lat?: string; gps_long?: string; radius_meters?: number }) =>
+  api.patch(`/api/branches/${id}`, payload);
 
 // Department endpoints
 export const getDepartments = () => api.get("/api/departments");

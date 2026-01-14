@@ -1,11 +1,11 @@
-import React, { useState } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Image, Alert, ActivityIndicator } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { login, register } from "@/services/api";
-import { saveToken, saveUserRole, saveUserId } from "@/services/auth";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
+import { login, register } from "@/services/api";
+import { saveToken, saveUserId, saveUserRole } from "@/services/auth";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import React, { useState } from "react";
+import { ActivityIndicator, Alert, Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -53,7 +53,7 @@ export default function LoginScreen() {
       authLogin();
 
       // Auto-navigate to Dashboard
-      router.push("/(tabs)/Dashboard");
+      router.push("/Dashboard");
 
       // Show welcome message after navigation
       setTimeout(() => {
@@ -73,7 +73,7 @@ export default function LoginScreen() {
           [
             {
               text: "Register Manually",
-              onPress: () => router.push(`/(tabs)/Registration?email=${encodeURIComponent(email)}`),
+              onPress: () => router.push(`/Registration?email=${encodeURIComponent(email)}`),
             },
             {
               text: "Quick Register",
@@ -115,7 +115,7 @@ export default function LoginScreen() {
       authLogin();
 
       // Auto-navigate to Dashboard
-      router.push("/(tabs)/Dashboard");
+      router.push("/Dashboard");
 
       // Show success message
       setTimeout(() => {
@@ -135,7 +135,7 @@ export default function LoginScreen() {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.logoBox}>
         <Image
-          source={require("../../assets/images/URNI.png")}
+          source={require("../assets/images/URNI.png")}
           style={{ width: 200, height: 200 }}
           resizeMode="contain"
         />
@@ -189,7 +189,7 @@ export default function LoginScreen() {
         <Text style={styles.forgotPassword}>Forgot Password?</Text>
       </TouchableOpacity>
 
-      <TouchableOpacity onPress={() => router.push("/(tabs)/Registration")}>
+      <TouchableOpacity onPress={() => router.push("/Registration")}>
 
       </TouchableOpacity>
     </View>

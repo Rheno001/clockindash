@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, ScrollView, RefreshControl } from 'react-native';
+import { useTheme } from '@/contexts/ThemeContext';
 import { createBranch, getBranches, setAuthToken } from '@/services/api';
 import { getToken } from '@/services/auth';
-import { useRouter } from 'expo-router';
-import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 interface Branch {
     id: string;
@@ -23,6 +24,7 @@ export default function CreateBranchScreen() {
     const [addressDetails, setAddressDetails] = useState<{ name: string, city: string, address: string } | null>(null);
     const [locationError, setLocationError] = useState<string | null>(null);
     const router = useRouter();
+    const { colors, actualTheme } = useTheme();
 
     useEffect(() => {
         const init = async () => {
@@ -34,7 +36,7 @@ export default function CreateBranchScreen() {
                 fetchBranches();
             } else {
                 Alert.alert("Authentication Required", "Please login to continue.", [
-                    { text: "OK", onPress: () => router.push("/(tabs)/Login") }
+                    { text: "OK", onPress: () => router.push("/Login") }
                 ]);
             }
         };
@@ -64,7 +66,7 @@ export default function CreateBranchScreen() {
             console.error("Failed to fetch branches:", error);
             if (error?.response?.status === 401) {
                 Alert.alert("Session Expired", "Please login again.", [
-                    { text: "OK", onPress: () => router.push("/(tabs)/Login") }
+                    { text: "OK", onPress: () => router.push("/Login") }
                 ]);
             } else if (error?.response?.status === 403) {
                 Alert.alert("Permission Denied", "You do not have permission to view branches.");
@@ -165,7 +167,7 @@ export default function CreateBranchScreen() {
 
             if (error?.response?.status === 401) {
                 Alert.alert("Session Expired", "Please login again.", [
-                    { text: "OK", onPress: () => router.push("/(tabs)/Login") }
+                    { text: "OK", onPress: () => router.push("/Login") }
                 ]);
                 return;
             }
@@ -197,125 +199,124 @@ export default function CreateBranchScreen() {
     };
 
     return (
-        <ScrollView
-            contentContainerStyle={styles.container}
-            refreshControl={
-                <RefreshControl refreshing={fetchingBranches} onRefresh={fetchBranches} />
-            }
-        >
-            <Text style={styles.title}>Create Branch</Text>
-            <Text style={styles.subtitle}>Using Device Location</Text>
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+            <StatusBar barStyle={actualTheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={colors.background} />
+            <ScrollView
+                contentContainerStyle={styles.scrollContent}
+                refreshControl={
+                    <RefreshControl refreshing={fetchingBranches} onRefresh={fetchBranches} colors={[colors.primary]} tintColor={colors.primary} />
+                }
+            >
+                <Text style={[styles.title, { color: colors.primary }]}>Create Branch</Text>
+                <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Using Device Location</Text>
 
-            <View style={styles.card}>
+                <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.border }]}>
                 {addressDetails ? (
                     <>
-                        <Text style={styles.label}><Text style={styles.bold}>Name:</Text> {addressDetails.name}</Text>
-                        <Text style={styles.label}><Text style={styles.bold}>City:</Text> {addressDetails.city}</Text>
-                        <Text style={styles.label}><Text style={styles.bold}>Address:</Text> {addressDetails.address}</Text>
+                        <Text style={[styles.label, { color: colors.text }]}><Text style={[styles.bold, { color: colors.text }]}>Name:</Text> {addressDetails.name}</Text>
+                        <Text style={[styles.label, { color: colors.text }]}><Text style={[styles.bold, { color: colors.text }]}>City:</Text> {addressDetails.city}</Text>
+                        <Text style={[styles.label, { color: colors.text }]}><Text style={[styles.bold, { color: colors.text }]}>Address:</Text> {addressDetails.address}</Text>
                     </>
                 ) : (
                     <View style={styles.loadingLocation}>
-                        <Text style={styles.loadingText}>Fetching address details...</Text>
+                        <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Fetching address details...</Text>
                     </View>
                 )}
 
-                <View style={styles.divider} />
+                <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
-                <Text style={styles.sectionHeader}>GPS Coordinates</Text>
+                <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>GPS Coordinates</Text>
                 {location ? (
                     <>
-                        <Text style={styles.gpsText}>Latitude: {location.lat}</Text>
-                        <Text style={styles.gpsText}>Longitude: {location.long}</Text>
-                        <View style={styles.badge}>
+                        <Text style={[styles.gpsText, { color: colors.primary }]}>Latitude: {location.lat}</Text>
+                        <Text style={[styles.gpsText, { color: colors.primary }]}>Longitude: {location.long}</Text>
+                        <View style={[styles.badge, { backgroundColor: colors.primary }]}>
                             <Ionicons name="checkmark-circle" size={16} color="#fff" />
                             <Text style={styles.badgeText}>Live Location Detected</Text>
                         </View>
                     </>
                 ) : (
                     <View style={styles.loadingLocation}>
-                        <ActivityIndicator size="small" color="#008751" />
-                        <Text style={styles.loadingText}>Detecting location...</Text>
-                        {locationError && <Text style={styles.errorText}>{locationError}</Text>}
+                        <ActivityIndicator size="small" color={colors.primary} />
+                        <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Detecting location...</Text>
+                        {locationError && <Text style={[styles.errorText, { color: colors.error }]}>{locationError}</Text>}
                         <TouchableOpacity onPress={getCurrentLocation} style={styles.retryBtn}>
-                            <Text style={styles.retryText}>Retry</Text>
+                            <Text style={[styles.retryText, { color: colors.primary }]}>Retry</Text>
                         </TouchableOpacity>
                     </View>
                 )}
 
-                <View style={styles.divider} />
-                <Text style={styles.label}><Text style={styles.bold}>Radius:</Text> 50m</Text>
+                <View style={[styles.divider, { backgroundColor: colors.border }]} />
+                <Text style={[styles.label, { color: colors.text }]}><Text style={[styles.bold, { color: colors.text }]}>Radius:</Text> 50m</Text>
             </View>
 
-            <TouchableOpacity
-                style={[styles.button, (!location || loading) && styles.buttonDisabled]}
-                onPress={handleCreateBranch}
-                disabled={loading || !location}
-            >
-                {loading ? (
-                    <ActivityIndicator color="#fff" />
-                ) : (
-                    <Text style={styles.buttonText}>Create Branch Here</Text>
-                )}
-            </TouchableOpacity>
+                <TouchableOpacity
+                    style={[styles.button, { backgroundColor: colors.primary }, (!location || loading) && styles.buttonDisabled]}
+                    onPress={handleCreateBranch}
+                    disabled={loading || !location}
+                >
+                    {loading ? (
+                        <ActivityIndicator color="#fff" />
+                    ) : (
+                        <Text style={styles.buttonText}>Create Branch Here</Text>
+                    )}
+                </TouchableOpacity>
 
-            <View style={styles.listSection}>
-                <Text style={styles.listTitle}>Existing Branches ({branches.length})</Text>
-                {fetchingBranches && branches.length === 0 ? (
-                    <ActivityIndicator color="#008751" style={{ marginTop: 20 }} />
-                ) : (
-                    branches.map((branch, index) => (
-                        <TouchableOpacity
-                            key={branch.id || index}
-                            style={styles.branchItem}
-                            onPress={() => router.push(`/branch/${branch.id}`)}
-                        >
-                            <View style={styles.branchIcon}>
-                                <Ionicons name="business" size={24} color="#008751" />
-                            </View>
-                            <View style={styles.branchInfo}>
-                                <Text style={styles.branchName}>{branch.name}</Text>
-                                <Text style={styles.branchAddress}>{branch.address}, {branch.location_city}</Text>
-                            </View>
-                            <Ionicons name="chevron-forward" size={20} color="#ccc" />
-                        </TouchableOpacity>
-                    ))
-                )}
-                {!fetchingBranches && branches.length === 0 && (
-                    <Text style={styles.emptyText}>No branches found.</Text>
-                )}
-            </View>
-        </ScrollView>
+                <View style={styles.listSection}>
+                    <Text style={[styles.listTitle, { color: colors.text }]}>Existing Branches ({branches.length})</Text>
+                    {fetchingBranches && branches.length === 0 ? (
+                        <ActivityIndicator color={colors.primary} style={{ marginTop: 20 }} />
+                    ) : (
+                        branches.map((branch, index) => (
+                            <TouchableOpacity
+                                key={branch.id || index}
+                                style={[styles.branchItem, { backgroundColor: colors.card, shadowColor: colors.border }]}
+                                onPress={() => router.push(`/branch/${branch.id}`)}
+                            >
+                                <View style={[styles.branchIcon, { backgroundColor: colors.primaryBackground }]}>
+                                    <Ionicons name="business" size={24} color={colors.primary} />
+                                </View>
+                                <View style={styles.branchInfo}>
+                                    <Text style={[styles.branchName, { color: colors.text }]}>{branch.name}</Text>
+                                    <Text style={[styles.branchAddress, { color: colors.textSecondary }]}>{branch.address}, {branch.location_city}</Text>
+                                </View>
+                                <Ionicons name="chevron-forward" size={20} color={colors.icon} />
+                            </TouchableOpacity>
+                        ))
+                    )}
+                    {!fetchingBranches && branches.length === 0 && (
+                        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No branches found.</Text>
+                    )}
+                </View>
+            </ScrollView>
+        </SafeAreaView>
     );
 }
 
 const styles = StyleSheet.create({
     container: {
+        flex: 1,
+    },
+    scrollContent: {
         flexGrow: 1,
         padding: 20,
-        backgroundColor: '#f5f5f5',
-
-
     },
     title: {
         fontSize: 28,
         fontWeight: '800',
         marginTop: 25,
         textAlign: 'center',
-        color: '#008751',
     },
     subtitle: {
         fontSize: 16,
-        color: '#666',
         textAlign: 'center',
         marginBottom: 30,
     },
     card: {
-        backgroundColor: '#fff',
         padding: 25,
         borderRadius: 16,
         marginBottom: 25,
         elevation: 4,
-        shadowColor: '#000',
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.1,
         shadowRadius: 8,
@@ -323,34 +324,28 @@ const styles = StyleSheet.create({
     label: {
         fontSize: 16,
         marginBottom: 12,
-        color: '#333',
     },
     bold: {
         fontWeight: '700',
-        color: '#111',
     },
     divider: {
         height: 1,
-        backgroundColor: '#eee',
         marginVertical: 15,
     },
     sectionHeader: {
         fontSize: 14,
         fontWeight: '600',
-        color: '#999',
         marginBottom: 10,
         textTransform: 'uppercase',
     },
     gpsText: {
         fontSize: 18,
         fontFamily: 'monospace',
-        color: '#008751',
         marginBottom: 5,
     },
     badge: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#10b981',
         alignSelf: 'flex-start',
         paddingHorizontal: 10,
         paddingVertical: 4,
@@ -369,10 +364,8 @@ const styles = StyleSheet.create({
     },
     loadingText: {
         marginTop: 10,
-        color: '#666',
     },
     errorText: {
-        color: '#ef4444',
         marginTop: 5,
         fontSize: 12,
     },
@@ -381,22 +374,19 @@ const styles = StyleSheet.create({
         padding: 8,
     },
     retryText: {
-        color: '#008751',
         fontWeight: '600',
     },
     button: {
-        backgroundColor: '#008751',
         padding: 18,
         borderRadius: 14,
         alignItems: 'center',
-        shadowColor: '#008751',
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.3,
         shadowRadius: 8,
         elevation: 6,
     },
     buttonDisabled: {
-        backgroundColor: '#a5d6a7',
+        opacity: 0.6,
         elevation: 0,
     },
     buttonText: {
@@ -411,18 +401,15 @@ const styles = StyleSheet.create({
     listTitle: {
         fontSize: 20,
         fontWeight: 'bold',
-        color: '#333',
         marginBottom: 15,
     },
     branchItem: {
         flexDirection: 'row',
-        backgroundColor: '#fff',
         padding: 15,
         borderRadius: 12,
         marginBottom: 10,
         alignItems: 'center',
         elevation: 2,
-        shadowColor: '#000',
         shadowOffset: { width: 0, height: 1 },
         shadowOpacity: 0.05,
         shadowRadius: 4,
@@ -431,7 +418,6 @@ const styles = StyleSheet.create({
         width: 40,
         height: 40,
         borderRadius: 20,
-        backgroundColor: '#e6f4ea',
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: 15,
@@ -442,16 +428,13 @@ const styles = StyleSheet.create({
     branchName: {
         fontSize: 16,
         fontWeight: 'bold',
-        color: '#333',
     },
     branchAddress: {
         fontSize: 14,
-        color: '#666',
         marginTop: 2,
     },
     emptyText: {
         textAlign: 'center',
-        color: '#999',
         marginTop: 20,
         fontStyle: 'italic',
     },

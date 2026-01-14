@@ -1,15 +1,15 @@
 // app/index.tsx - Splash Screen
+import { useRouter } from "expo-router";
 import React, { useEffect } from "react";
 import {
-    View,
-    Text,
-    StyleSheet,
+    ActivityIndicator,
+    Image,
     SafeAreaView,
     StatusBar,
-    Image,
-    ActivityIndicator,
+    StyleSheet,
+    Text,
+    View,
 } from "react-native";
-import { useRouter } from "expo-router";
 
 const SplashScreen = () => {
     const router = useRouter();
@@ -17,7 +17,7 @@ const SplashScreen = () => {
     useEffect(() => {
         // Navigate to login after 2 seconds
         const timer = setTimeout(() => {
-            router.replace("/(tabs)/Login");
+            router.replace("/Login");
         }, 2000);
 
         // Cleanup timer on unmount

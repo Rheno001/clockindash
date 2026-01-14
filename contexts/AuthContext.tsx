@@ -66,8 +66,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await removeToken();
         setIsAuthenticated(false);
         setUserRole(null);
-        router.replace('/(tabs)/Login');
-    }, [router]);
+        // Navigation is handled by the useEffect AuthGuard
+    }, []);
 
     const hasRole = React.useCallback((allowedRoles: string[]) => {
         return !!userRole && allowedRoles.includes(userRole);
@@ -103,7 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         if (!isAuthenticated && !isPublicPage) {
             // Redirect to Login if not authenticated and not on a public page
-            router.replace('/(tabs)/Login');
+            router.replace('/Login');
         } else if (isAuthenticated && isLoginPage) {
             // Redirect to Dashboard if already authenticated and on Login page
             router.replace('/(tabs)/Dashboard');

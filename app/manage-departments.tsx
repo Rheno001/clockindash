@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { getDepartments, createDepartment, deleteDepartment, setAuthToken, setDepartmentHead, getAllUsers, removeDepartmentHead } from '@/services/api'; // re-import to fix cache
-import { getToken, saveToken, initAuthFromStore } from '@/services/auth';
 import { useAuth } from '@/contexts/AuthContext';
-import { Modal, FlatList } from 'react-native';
+import { createDepartment, deleteDepartment, getAllUsers, getDepartments, removeDepartmentHead, setDepartmentHead } from '@/services/api'; // re-import to fix cache
+import { getToken, initAuthFromStore } from '@/services/auth';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 export default function DepartmentManagementScreen() {
     const router = useRouter();
@@ -36,7 +35,7 @@ export default function DepartmentManagementScreen() {
                 Alert.alert(
                     "Authentication Required",
                     "Please login with an admin account to manage departments.",
-                    [{ text: "OK", onPress: () => router.push("/(tabs)/Login") }]
+                    [{ text: "OK", onPress: () => router.push("/Login") }]
                 );
                 return;
             }
@@ -62,7 +61,7 @@ export default function DepartmentManagementScreen() {
                 Alert.alert(
                     "Session Expired",
                     "Your session is invalid or expired. Please login again.",
-                    [{ text: "Login", onPress: () => router.push("/(tabs)/Login") }]
+                    [{ text: "Login", onPress: () => router.push("/Login") }]
                 );
                 return;
             }

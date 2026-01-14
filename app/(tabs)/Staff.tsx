@@ -1,23 +1,22 @@
-import React, { useState, useEffect } from "react";
-import {
-    View,
-    Text,
-    StyleSheet,
-    FlatList,
-    TouchableOpacity,
-    SafeAreaView,
-    StatusBar,
-    TextInput,
-    ActivityIndicator,
-    Alert,
-    Image,
-} from "react-native";
-import { Ionicons, MaterialIcons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { getAllUsers, setAuthToken, api } from "@/services/api";
-import { getToken } from "@/services/auth";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
+import { api, getAllUsers, setAuthToken } from "@/services/api";
+import { getToken } from "@/services/auth";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import React, { useEffect, useState } from "react";
+import {
+    ActivityIndicator,
+    FlatList,
+    Image,
+    SafeAreaView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View
+} from "react-native";
 
 interface User {
     _id: string;
@@ -43,16 +42,6 @@ export default function StaffScreen() {
     const [searchQuery, setSearchQuery] = useState("");
     const [refreshing, setRefreshing] = useState(false);
 
-    const ALJARA_ID = "0c215718-d88f-4fa9-90b3-7eabd13f4843";
-    const ALJARA_DATA = {
-        "_id": "0c215718-d88f-4fa9-90b3-7eabd13f4843",
-        "id": "0c215718-d88f-4fa9-90b3-7eabd13f4843",
-        "email": "aljara@gmail.com",
-        "name": "Aljara",
-        "role": "GENERAL_STAFF",
-        "department": { "name": "Tech Team" },
-        "branch": { "name": "Abuja Lubge Branch Main" }
-    };
 
     const isAdmin = userRole && ['CEO', 'ME_QC', 'ADMIN'].includes(userRole);
 
@@ -134,8 +123,9 @@ export default function StaffScreen() {
                                 try {
                                     // Gentle fetch
                                     await new Promise(r => setTimeout(r, 200));
-                                    const { data: empData } = await api.get(`/api/branches/${bId}/employees`);
-                                    let emps = findArray(empData);
+                                    const { data: bData } = await api.get(`/api/branches/${bId}`);
+                                    const branchDetails = bData?.data || bData;
+                                    let emps = findArray(branchDetails?.employees);
 
                                     // Fallback for Karu Branch (Praise)
                                     if (emps.length === 0 && (branch.name === "Karu Branch" || branch.name?.includes("Karu"))) {
@@ -155,9 +145,6 @@ export default function StaffScreen() {
                                     // Fetch full details for each employee to ensure valid data for ticketing
                                     const detailedEmps = await Promise.all(emps.map(async (e: any) => {
                                         try {
-                                            if (e.id === ALJARA_ID) {
-                                                return { ...e, ...ALJARA_DATA };
-                                            }
                                             // Don't hammer the server, small randomized delay
                                             await new Promise(r => setTimeout(r, Math.random() * 500));
                                             console.log(`Fetching fresh details for employee ID: ${e.id}`);
@@ -202,17 +189,11 @@ export default function StaffScreen() {
             }
 
             if (success || allStaff.length > 0) {
-                // Ensure Aljara is present
-                if (!allStaff.find(u => u._id === ALJARA_ID || (u as any).id === ALJARA_ID)) {
-                    allStaff.push(ALJARA_DATA as any);
-                }
                 console.log(`✓ Successfully loaded ${allStaff.length} staff members.`);
                 setUsers(allStaff);
                 setFilteredUsers(allStaff);
             } else {
                 console.warn("Could not load staff list with any available token strategies.");
-                setUsers([ALJARA_DATA as any]);
-                setFilteredUsers([ALJARA_DATA as any]);
             }
 
         } catch (error: any) {
@@ -289,7 +270,7 @@ export default function StaffScreen() {
                 {isAdmin && (
                     <TouchableOpacity
                         style={[styles.addButton, { backgroundColor: colors.primary }]}
-                        onPress={() => router.push("/(tabs)/Registration")}
+                        onPress={() => router.push("/Registration")}
                     >
                         <Ionicons name="person-add-outline" size={20} color="#fff" />
                         <Text style={styles.addButtonText}>Add Staff</Text>
@@ -310,7 +291,7 @@ export default function StaffScreen() {
 
             {loading && !refreshing ? (
                 <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color={colors.context} />
+                    <ActivityIndicator size="large" color={colors.primary} />
                 </View>
             ) : (
                 <FlatList

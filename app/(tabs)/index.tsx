@@ -1,22 +1,22 @@
 // app/(tabs)/home.tsx
+import { useRouter } from "expo-router";
 import React, { useEffect } from "react";
 import {
-  View,
-  Text,
-  StyleSheet,
+  ActivityIndicator,
+  Image,
   SafeAreaView,
   StatusBar,
-  Image,
-  ActivityIndicator,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
-import { useRouter } from "expo-router";
 
 const HomeScreen = () => {
   const router = useRouter();
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      router.replace("/(tabs)/Login");
+      router.replace("/Login");
     }, 2000);
 
     return () => clearTimeout(timer);

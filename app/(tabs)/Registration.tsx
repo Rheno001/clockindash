@@ -1,78 +1,62 @@
 // app/(tabs)/Registration.tsx
-import React, { useState, useEffect } from "react";
+import { useAuth } from "@/contexts/AuthContext";
+import { useTheme } from "@/contexts/ThemeContext";
+import { getBranches, getDepartments, register } from "@/services/api";
+import { Ionicons } from "@expo/vector-icons";
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { useRouter } from "expo-router";
+import React, { useEffect, useState } from "react";
 import {
-  View,
+  ActivityIndicator,
+  Alert,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ScrollView,
-  SafeAreaView,
-  StatusBar,
-  KeyboardAvoidingView,
-  Platform,
-  Image,
-  ActivityIndicator,
+  View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { register, getBranches, getDepartments } from "@/services/api";
-import { useAuth } from "@/contexts/AuthContext";
-import { useTheme } from "@/contexts/ThemeContext";
-import { useRouter } from "expo-router";
+import DropDownPicker from 'react-native-dropdown-picker';
 
 // Role options
 const ROLES = ['GENERAL_STAFF', 'DEPARTMENT_HEAD', 'ADMIN', 'ME_QC', 'CEO'];
 
 const RegistrationScreen = () => {
   const { isAuthenticated, userRole, isLoading } = useAuth();
-  const { colors } = useTheme();
+  const { colors, actualTheme } = useTheme();
   const router = useRouter();
 
   // State variables
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState("");
   const [phone, setPhone] = useState("");
-  const [dob, setDob] = useState("");
-  const [department, setDepartment] = useState("");
   const [password, setPassword] = useState("");
-  const [selectedBranch, setSelectedBranch] = useState<any>(null);
-  const [selectedDepartment, setSelectedDepartment] = useState<any>(null);
-  const [branches, setBranches] = useState<any[]>([]);
-  const [departments, setDepartments] = useState<any[]>([]);
+
+  // Date Picker State
+  const [dateOfBirth, setDateOfBirth] = useState(new Date());
+  const [showDatePicker, setShowDatePicker] = useState(false);
+
+  // Dropdown States
+  const [role, setRole] = useState(null);
+  const [roleOpen, setRoleOpen] = useState(false);
+  const [roleItems, setRoleItems] = useState(ROLES.map(r => ({ label: r, value: r })));
+
+  const [selectedBranchId, setSelectedBranchId] = useState(null);
+  const [branchOpen, setBranchOpen] = useState(false);
+  const [branchItems, setBranchItems] = useState<any[]>([]);
   const [loadingBranches, setLoadingBranches] = useState(false);
+
+  // Department State
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState(null);
+  const [deptOpen, setDeptOpen] = useState(false);
+  const [deptItems, setDeptItems] = useState<any[]>([]);
   const [loadingDepartments, setLoadingDepartments] = useState(false);
-  const [showBranchPicker, setShowBranchPicker] = useState(false);
-  const [showDepartmentPicker, setShowDepartmentPicker] = useState(false);
-  const [showRolePicker, setShowRolePicker] = useState(false);
-
-  // Date of Birth picker states
-  const [dobDay, setDobDay] = useState("");
-  const [dobMonth, setDobMonth] = useState("");
-  const [dobYear, setDobYear] = useState("");
-  const [showDayPicker, setShowDayPicker] = useState(false);
-  const [showMonthPicker, setShowMonthPicker] = useState(false);
-  const [showYearPicker, setShowYearPicker] = useState(false);
-
-  // Generate arrays for date pickers
-  const days = Array.from({ length: 31 }, (_, i) => (i + 1).toString().padStart(2, '0'));
-  const months = [
-    { value: '01', label: 'January' },
-    { value: '02', label: 'February' },
-    { value: '03', label: 'March' },
-    { value: '04', label: 'April' },
-    { value: '05', label: 'May' },
-    { value: '06', label: 'June' },
-    { value: '07', label: 'July' },
-    { value: '08', label: 'August' },
-    { value: '09', label: 'September' },
-    { value: '10', label: 'October' },
-    { value: '11', label: 'November' },
-    { value: '12', label: 'December' },
-  ];
-  const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 100 }, (_, i) => (currentYear - 18 - i).toString());
+  const [manualDepartment, setManualDepartment] = useState("");
 
   // Check for access permissions
   const allowedRoles = ['CEO', 'ME_QC', 'ADMIN'];
@@ -89,23 +73,29 @@ const RegistrationScreen = () => {
   const fetchBranches = async () => {
     try {
       setLoadingBranches(true);
+      let branchList: any[] = [];
+
       try {
         const { data } = await getBranches() as any;
-        const branchList = Array.isArray(data) ? data : (data.data || []);
-        if (branchList.length > 0) {
-          setBranches(branchList);
-          return;
-        }
+        branchList = Array.isArray(data) ? data : (data.data || []);
       } catch (e) {
-        // Fallback
+        // Fallback request
+        try {
+          const { api } = await import('@/services/api');
+          const res = await api.get('/api/branches');
+          const data = res.data;
+          branchList = Array.isArray(data) ? data : (data.data || []);
+        } catch (err) {
+          console.error("Fallback branch fetch failed:", err);
+        }
       }
 
-      // Fallback request
-      const { api } = await import('@/services/api');
-      const res = await api.get('/api/branches');
-      const data = res.data;
-      const branchList = Array.isArray(data) ? data : (data.data || []);
-      setBranches(branchList);
+      const items = branchList.map((b: any) => ({
+        label: `${b.name}`,
+        value: b.id,
+        testID: b.name
+      }));
+      setBranchItems(items);
     } catch (error: any) {
       console.error("Failed to fetch branches:", error);
     } finally {
@@ -118,7 +108,12 @@ const RegistrationScreen = () => {
       setLoadingDepartments(true);
       const { data } = await getDepartments() as any;
       const deptList = Array.isArray(data) ? data : (data.data || []);
-      setDepartments(deptList);
+
+      const items = deptList.map((d: any) => ({
+        label: d.name,
+        value: d.id
+      }));
+      setDeptItems(items);
     } catch (error: any) {
       console.error("Failed to fetch departments:", error);
     } finally {
@@ -126,31 +121,20 @@ const RegistrationScreen = () => {
     }
   };
 
-  const validateDate = (dateString: string): boolean => {
-    const regex = /^\d{4}-\d{2}-\d{2}$/;
-    if (!regex.test(dateString)) return false;
-    const date = new Date(dateString);
-    return date instanceof Date && !isNaN(date.getTime());
+  const onDateChange = (event: any, selectedDate?: Date) => {
+    const currentDate = selectedDate || dateOfBirth;
+    setShowDatePicker(Platform.OS === 'ios');
+    setDateOfBirth(currentDate);
   };
 
   const handleRegister = async () => {
-    if (!name || !email || !role || !phone || !dobDay || !dobMonth || !dobYear || !password || !selectedBranch) {
+    if (!name || !email || !role || !phone || !password || !selectedBranchId) {
       Alert.alert("Error", "Please fill in all required fields.");
       return;
     }
 
     // Format date as YYYY-MM-DD
-    const formattedDob = `${dobYear}-${dobMonth}-${dobDay}`;
-
-    // Prepare payload
-    let deptId = selectedDepartment?.id;
-    let deptName = selectedDepartment?.name || department;
-
-    // If no ID but name matches an existing department, use that ID
-    if (!deptId && deptName) {
-      const match = departments.find(d => d.name.toLowerCase() === deptName.toLowerCase());
-      if (match) deptId = match.id;
-    }
+    const formattedDob = dateOfBirth.toISOString().split('T')[0];
 
     try {
       const payload: any = {
@@ -160,17 +144,23 @@ const RegistrationScreen = () => {
         phone,
         dob: formattedDob,
         password,
-        branch_id: selectedBranch.id
+        branch_id: selectedBranchId
       };
 
-      if (deptId) payload.department_id = deptId;
-      if (deptName) payload.department = deptName;
+      if (selectedDepartmentId) {
+        payload.department_id = selectedDepartmentId;
+        const dept = deptItems.find(d => d.value === selectedDepartmentId);
+        if (dept) payload.department = dept.label;
+      } else if (manualDepartment) {
+        payload.department = manualDepartment;
+      }
 
       console.log("Registering with payload:", JSON.stringify(payload));
 
       const { data } = (await register(payload)) as any;
       const message = data?.message || "Registered successfully";
       const token = data?.token || data?.accessToken || data?.data?.token;
+
       if (token) {
         try {
           const { saveToken } = await import("@/services/auth");
@@ -185,15 +175,13 @@ const RegistrationScreen = () => {
       // Reset all fields
       setName("");
       setEmail("");
-      setRole("");
+      setRole(null);
       setPhone("");
-      setDobDay("");
-      setDobMonth("");
-      setDobYear("");
-      setDepartment("");
+      setDateOfBirth(new Date());
+      setManualDepartment("");
+      setSelectedDepartmentId(null);
       setPassword("");
-      setSelectedBranch(null);
-      setSelectedDepartment(null);
+      setSelectedBranchId(null);
     } catch (err: any) {
       const errMsg = err?.response?.data?.message || err.message || "Registration failed";
       Alert.alert("Error", errMsg);
@@ -230,7 +218,7 @@ const RegistrationScreen = () => {
           </Text>
           <TouchableOpacity
             style={styles.backButton}
-            onPress={() => router.push(isAuthenticated ? "/(tabs)/Dashboard" : "/(tabs)/Login")}
+            onPress={() => router.push(isAuthenticated ? "/Dashboard" : "/Login")}
           >
             <Ionicons name="arrow-back" size={20} color="#fff" style={{ marginRight: 8 }} />
             <Text style={styles.backButtonText}>
@@ -314,224 +302,111 @@ const RegistrationScreen = () => {
             {/* Date of Birth Picker */}
             <View style={styles.datePickerContainer}>
               <Text style={styles.pickerLabel}>Date of Birth *</Text>
-              <View style={styles.datePickerRow}>
-                <View style={styles.datePickerColumn}>
-                  <TouchableOpacity
-                    style={[styles.datePickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
-                    onPress={() => setShowDayPicker(!showDayPicker)}
-                  >
-                    <Text style={[styles.datePickerButtonText, !dobDay && { color: colors.textSecondary }, dobDay && { color: colors.text }]}>
-                      {dobDay || "Day"}
-                    </Text>
-                    <Ionicons name={showDayPicker ? "chevron-up" : "chevron-down"} size={16} color={colors.icon} />
-                  </TouchableOpacity>
-                  {showDayPicker && (
-                    <ScrollView style={styles.dateDropdownList} nestedScrollEnabled={true}>
-                      {days.map((day) => (
-                        <TouchableOpacity
-                          key={day}
-                          style={styles.dateDropdownItem}
-                          onPress={() => {
-                            setDobDay(day);
-                            setShowDayPicker(false);
-                          }}
-                        >
-                          <Text style={styles.dateDropdownItemText}>{day}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </ScrollView>
-                  )}
+              <TouchableOpacity
+                style={[styles.pickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                onPress={() => setShowDatePicker(true)}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Ionicons name="calendar-outline" size={20} color="#008751" style={{ marginRight: 10 }} />
+                  <Text style={[styles.pickerButtonText, { color: colors.text }]}>
+                    {dateOfBirth.toDateString()}
+                  </Text>
                 </View>
+                <Ionicons name="chevron-down" size={20} color={colors.icon} />
+              </TouchableOpacity>
 
-                {/* Month Picker */}
-                <View style={styles.datePickerColumn}>
-                  <TouchableOpacity
-                    style={[styles.datePickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
-                    onPress={() => setShowMonthPicker(!showMonthPicker)}
-                  >
-                    <Text style={[styles.datePickerButtonText, !dobMonth && { color: colors.textSecondary }, dobMonth && { color: colors.text }]}>
-                      {months.find(m => m.value === dobMonth)?.label || "Month"}
-                    </Text>
-                    <Ionicons name={showMonthPicker ? "chevron-up" : "chevron-down"} size={16} color={colors.icon} />
-                  </TouchableOpacity>
-                  {showMonthPicker && (
-                    <ScrollView style={styles.dateDropdownList} nestedScrollEnabled={true}>
-                      {months.map((month) => (
-                        <TouchableOpacity
-                          key={month.value}
-                          style={styles.dateDropdownItem}
-                          onPress={() => {
-                            setDobMonth(month.value);
-                            setShowMonthPicker(false);
-                          }}
-                        >
-                          <Text style={styles.dateDropdownItemText}>{month.label}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </ScrollView>
-                  )}
-                </View>
-
-                {/* Year Picker */}
-                <View style={styles.datePickerColumn}>
-                  <TouchableOpacity
-                    style={[styles.datePickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
-                    onPress={() => setShowYearPicker(!showYearPicker)}
-                  >
-                    <Text style={[styles.datePickerButtonText, !dobYear && { color: colors.textSecondary }, dobYear && { color: colors.text }]}>
-                      {dobYear || "Year"}
-                    </Text>
-                    <Ionicons name={showYearPicker ? "chevron-up" : "chevron-down"} size={16} color={colors.icon} />
-                  </TouchableOpacity>
-                  {showYearPicker && (
-                    <ScrollView style={styles.dateDropdownList} nestedScrollEnabled={true}>
-                      {years.map((year) => (
-                        <TouchableOpacity
-                          key={year}
-                          style={styles.dateDropdownItem}
-                          onPress={() => {
-                            setDobYear(year);
-                            setShowYearPicker(false);
-                          }}
-                        >
-                          <Text style={styles.dateDropdownItemText}>{year}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </ScrollView>
-                  )}
-                </View>
-              </View>
+              {showDatePicker && (
+                <DateTimePicker
+                  testID="dateTimePicker"
+                  value={dateOfBirth}
+                  mode="date"
+                  is24Hour={true}
+                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  onChange={onDateChange}
+                  maximumDate={new Date()}
+                />
+              )}
             </View>
 
             {/* Organization Info Section */}
             <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Organization Details</Text>
 
             {/* Branch Picker */}
-            <View style={styles.pickerContainer}>
+            <View style={[styles.pickerContainer, { zIndex: 3000 }]}>
               <Text style={[styles.pickerLabel, { color: colors.text }]}>Branch *</Text>
-              <TouchableOpacity
+              <DropDownPicker
+                open={branchOpen}
+                value={selectedBranchId}
+                items={branchItems}
+                setOpen={setBranchOpen}
+                setValue={setSelectedBranchId}
+                setItems={setBranchItems}
+                placeholder="Select Branch"
+                loading={loadingBranches}
+                listMode="MODAL"
+                searchable={true}
+                searchPlaceholder="Search branches..."
                 style={[styles.pickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
-                onPress={() => setShowBranchPicker(!showBranchPicker)}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Ionicons name="business-outline" size={20} color="#008751" style={{ marginRight: 10 }} />
-                  <Text style={[styles.pickerButtonText, !selectedBranch && { color: colors.textSecondary }, selectedBranch && { color: colors.text }]}>
-                    {selectedBranch ? selectedBranch.name : "Select Branch"}
-                  </Text>
-                </View>
-                <Ionicons name={showBranchPicker ? "chevron-up" : "chevron-down"} size={20} color={colors.icon} />
-              </TouchableOpacity>
-
-              {showBranchPicker && (
-                <View style={styles.dropdownList}>
-                  {loadingBranches ? (
-                    <Text style={styles.dropdownItemText}>Loading...</Text>
-                  ) : branches.length > 0 ? (
-                    branches.map((branch) => (
-                      <TouchableOpacity
-                        key={branch.id}
-                        style={styles.dropdownItem}
-                        onPress={() => {
-                          setSelectedBranch(branch);
-                          setShowBranchPicker(false);
-                        }}
-                      >
-                        <Text style={styles.dropdownItemText}>{branch.name}</Text>
-                        <Text style={styles.dropdownItemSub}>{branch.location_city}</Text>
-                      </TouchableOpacity>
-                    ))
-                  ) : (
-                    <Text style={styles.dropdownItemText}>No branches found</Text>
-                  )}
-                </View>
-              )}
+                textStyle={{ color: colors.text, fontSize: 16 }}
+                labelStyle={{ color: colors.text }}
+                placeholderStyle={{ color: colors.textSecondary }}
+                dropDownContainerStyle={{ backgroundColor: colors.card, borderColor: colors.border }}
+                theme={actualTheme === 'dark' ? "DARK" : "LIGHT"}
+              />
             </View>
 
             {/* Department Picker */}
-            <View style={styles.pickerContainer}>
+            <View style={[styles.pickerContainer, { zIndex: 2000 }]}>
               <Text style={[styles.pickerLabel, { color: colors.text }]}>Department</Text>
-              <TouchableOpacity
+              <DropDownPicker
+                open={deptOpen}
+                value={selectedDepartmentId}
+                items={deptItems}
+                setOpen={setDeptOpen}
+                setValue={setSelectedDepartmentId}
+                setItems={setDeptItems}
+                placeholder="Select Department"
+                loading={loadingDepartments}
+                listMode="MODAL"
+                searchable={true}
                 style={[styles.pickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
-                onPress={() => setShowDepartmentPicker(!showDepartmentPicker)}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Ionicons name="people-outline" size={20} color="#008751" style={{ marginRight: 10 }} />
-                  <Text style={[styles.pickerButtonText, !selectedDepartment && { color: colors.textSecondary }, selectedDepartment && { color: colors.text }]}>
-                    {selectedDepartment ? selectedDepartment.name : "Select Department"}
-                  </Text>
-                </View>
-                <Ionicons name={showDepartmentPicker ? "chevron-up" : "chevron-down"} size={20} color={colors.icon} />
-              </TouchableOpacity>
+                textStyle={{ color: colors.text, fontSize: 16 }}
+                labelStyle={{ color: colors.text }}
+                placeholderStyle={{ color: colors.textSecondary }}
+                dropDownContainerStyle={{ backgroundColor: colors.card, borderColor: colors.border }}
+                theme={actualTheme === 'dark' ? "DARK" : "LIGHT"}
+              />
 
-              {showDepartmentPicker && (
-                <View style={styles.dropdownList}>
-                  {loadingDepartments ? (
-                    <Text style={styles.dropdownItemText}>Loading...</Text>
-                  ) : departments.length > 0 ? (
-                    departments.map((dept) => (
-                      <TouchableOpacity
-                        key={dept.id}
-                        style={styles.dropdownItem}
-                        onPress={() => {
-                          setSelectedDepartment(dept);
-                          setDepartment(dept.name);
-                          setShowDepartmentPicker(false);
-                        }}
-                      >
-                        <Text style={styles.dropdownItemText}>{dept.name}</Text>
-                      </TouchableOpacity>
-                    ))
-                  ) : (
-                    <View style={styles.dropdownItem}>
-                      <Text style={styles.dropdownItemText}>No departments available</Text>
-                    </View>
-                  )}
-                </View>
-              )}
-
-              {!selectedDepartment && (
+              {!selectedDepartmentId && (
                 <TextInput
-                  style={[styles.input, { marginTop: 10, paddingLeft: 15, backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, color: colors.text, borderRadius: 12 }]}
+                  style={[styles.input, { marginTop: 10, paddingLeft: 15, backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, color: colors.text, borderRadius: 12, height: 50 }]}
                   placeholder="Or type department manually"
                   placeholderTextColor={colors.textSecondary}
-                  value={department}
-                  onChangeText={setDepartment}
+                  value={manualDepartment}
+                  onChangeText={setManualDepartment}
                 />
               )}
             </View>
 
             {/* Role Picker */}
-            <View style={styles.pickerContainer}>
+            <View style={[styles.pickerContainer, { zIndex: 1000 }]}>
               <Text style={[styles.pickerLabel, { color: colors.text }]}>Role / Position</Text>
-              <TouchableOpacity
+              <DropDownPicker
+                open={roleOpen}
+                value={role}
+                items={roleItems}
+                setOpen={setRoleOpen}
+                setValue={setRole}
+                setItems={setRoleItems}
+                placeholder="Select Role"
+                listMode="MODAL"
                 style={[styles.pickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
-                onPress={() => setShowRolePicker(!showRolePicker)}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Ionicons name="id-card-outline" size={20} color="#008751" style={{ marginRight: 10 }} />
-                  <Text style={[styles.pickerButtonText, !role && { color: colors.textSecondary }, role && { color: colors.text }]}>
-                    {role || "Select Role"}
-                  </Text>
-                </View>
-                <Ionicons name={showRolePicker ? "chevron-up" : "chevron-down"} size={20} color={colors.icon} />
-              </TouchableOpacity>
-
-              {showRolePicker && (
-                <View style={styles.dropdownList}>
-                  {ROLES.map((roleOption) => (
-                    <TouchableOpacity
-                      key={roleOption}
-                      style={styles.dropdownItem}
-                      onPress={() => {
-                        setRole(roleOption);
-                        setShowRolePicker(false);
-                      }}
-                    >
-                      <Text style={styles.dropdownItemText}>{roleOption}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
+                textStyle={{ color: colors.text, fontSize: 16 }}
+                labelStyle={{ color: colors.text }}
+                placeholderStyle={{ color: colors.textSecondary }}
+                dropDownContainerStyle={{ backgroundColor: colors.card, borderColor: colors.border }}
+                theme={actualTheme === 'dark' ? "DARK" : "LIGHT"}
+              />
             </View>
 
             {/* Password Section */}
@@ -730,33 +605,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#333',
   },
-  dropdownList: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    marginTop: 5,
-    borderWidth: 1,
-    borderColor: '#eee',
-    elevation: 4,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    maxHeight: 200,
-  },
-  dropdownItem: {
-    padding: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f5f5f5',
-  },
-  dropdownItemText: {
-    fontSize: 16,
-    color: '#333',
-  },
-  dropdownItemSub: {
-    fontSize: 12,
-    color: '#999',
-    marginTop: 2,
-  },
+
   registerButton: {
     backgroundColor: "#008751",
     height: 56,
@@ -789,55 +638,5 @@ const styles = StyleSheet.create({
   datePickerContainer: {
     marginBottom: 15,
   },
-  datePickerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  datePickerColumn: {
-    flex: 1,
-  },
-  datePickerButton: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 56,
-    borderWidth: 1,
-    borderColor: '#eee',
-    elevation: 2,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-  },
-  datePickerButtonText: {
-    fontSize: 14,
-    color: '#333',
-    fontWeight: '500',
-  },
-  dateDropdownList: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    marginTop: 5,
-    borderWidth: 1,
-    borderColor: '#eee',
-    elevation: 4,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    maxHeight: 150,
-  },
-  dateDropdownItem: {
-    padding: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f5f5f5',
-  },
-  dateDropdownItemText: {
-    fontSize: 14,
-    color: '#333',
-  },
+
 });
