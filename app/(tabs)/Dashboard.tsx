@@ -1,17 +1,18 @@
 import CustomAlert, { AlertButton, AlertType } from "@/components/CustomAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { clockIn, clockOut, getAttendanceStatus, getBranchLocations, getCurrentUser, getMyAttendanceMetrics, getStaffAttendance, setAuthToken } from "@/services/api";
+import { clockIn, clockOut, getAttendanceStatus, getBranchLocations, getCurrentUser, getMyAttendanceMetrics, getStaffAttendance, setAuthToken, getImageUrl } from "@/services/api";
 import { getToken, getUserId } from "@/services/auth";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-// import CustomAlert, { AlertType } from "@/components/CustomAlert";
+
 import {
     ActivityIndicator,
     Dimensions,
+    Image,
     Modal,
     Platform,
     ScrollView,
@@ -87,6 +88,7 @@ export default function DashboardScreen() {
     const [clockInTime, setClockInTime] = useState<string | null>(null);
     const [clockOutTime, setClockOutTime] = useState<string | null>(null);
     const [userName, setUserName] = useState("Staff Member");
+    const [userProfilePic, setUserProfilePic] = useState<string | null>(null);
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const [userId, setUserId] = useState<string | null>(null);
     const [workSummary, setWorkSummary] = useState<WorkSummary | null>(null);
@@ -257,6 +259,7 @@ export default function DashboardScreen() {
 
                     if (userData) {
                         if (userData.name) setUserName(userData.name);
+                        if (userData.profile_pic_url) setUserProfilePic(userData.profile_pic_url);
 
                         // Extract branch details
                         const branchDetails = userData.branch;
@@ -809,7 +812,11 @@ export default function DashboardScreen() {
                 </View>
                 <TouchableOpacity style={styles.headerRight} onPress={() => setIsDrawerOpen(true)}>
                     <View style={[styles.miniAvatar, { backgroundColor: colors.primary }]}>
-                        <Text style={styles.miniAvatarText}>{userName.charAt(0)}</Text>
+                        {userProfilePic ? (
+                            <Image source={{ uri: getImageUrl(userProfilePic) as string }} style={{ width: 32, height: 32, borderRadius: 16 }} />
+                        ) : (
+                            <Text style={styles.miniAvatarText}>{userName.charAt(0)}</Text>
+                        )}
                     </View>
                 </TouchableOpacity>
             </View>
@@ -828,7 +835,11 @@ export default function DashboardScreen() {
                             {/* Drawer Header - User Info */}
                             <View style={[styles.drawerHeader, { borderBottomColor: colors.border }]}>
                                 <View style={[styles.largeAvatar, { backgroundColor: colors.primary }]}>
-                                    <Text style={styles.largeAvatarText}>{userName.charAt(0)}</Text>
+                                    {userProfilePic ? (
+                                        <Image source={{ uri: getImageUrl(userProfilePic) as string }} style={{ width: 60, height: 60, borderRadius: 30 }} />
+                                    ) : (
+                                        <Text style={styles.largeAvatarText}>{userName.charAt(0)}</Text>
+                                    )}
                                 </View>
                                 <View style={styles.drawerUserText}>
                                     <Text style={[styles.drawerUserName, { color: colors.text }]}>{userName}</Text>
@@ -1234,7 +1245,15 @@ export default function DashboardScreen() {
                                             const isLate = staff.status === 'LATE';
 
                                             return (
-                                                <View key={idx} style={[styles.activityItem, { borderBottomColor: colors.border, paddingHorizontal: 15 }]}>
+                                                <TouchableOpacity
+                                                    key={idx}
+                                                    style={[styles.activityItem, { borderBottomColor: colors.border, paddingHorizontal: 15 }]}
+                                                    onPress={() => {
+                                                        if (staff.userId) {
+                                                            router.push(`/staff-details/${staff.userId}` as any);
+                                                        }
+                                                    }}
+                                                >
                                                     <View style={styles.staffInfo}>
                                                         <View style={[styles.statusBadgeLate, { backgroundColor: isLate ? '#dc2626' : '#10b981' }]}>
                                                             <Text style={styles.badgeDot}>●</Text>
@@ -1266,7 +1285,7 @@ export default function DashboardScreen() {
                                                             )}
                                                         </View>
                                                     </View>
-                                                </View>
+                                                </TouchableOpacity>
                                             );
                                         })}
                                     </View>

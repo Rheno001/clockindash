@@ -1,9 +1,10 @@
 import CustomAlert, { AlertType } from "@/components/CustomAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { getBranches, getDepartments, register } from "@/services/api";
+import { api, getBranches, getDepartments, register } from "@/services/api";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from '@react-native-community/datetimepicker';
+import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 
@@ -54,6 +55,11 @@ const RegistrationScreen = () => {
   // Date Picker State
   const [dateOfBirth, setDateOfBirth] = useState(new Date());
   const [showDatePicker, setShowDatePicker] = useState(false);
+
+  // Profile Pic State
+  const [profilePic, setProfilePic] = useState<string | null>(null);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Dropdown States
   const [role, setRole] = useState(null);
@@ -158,6 +164,30 @@ const RegistrationScreen = () => {
     setDateOfBirth(currentDate);
   };
 
+  const pickImage = async () => {
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        showAlert("Permission Denied", "Sorry, we need camera roll permissions to make this work!", "warning");
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.7,
+      });
+
+      if (!result.canceled) {
+        setProfilePic(result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error("Error picking image:", error);
+      showAlert("Error", "Failed to pick image", "error");
+    }
+  };
+
   const handleRegister = async () => {
     if (!name || !email || !role || !phone || !password || !selectedBranchId) {
       showAlert("Error", "Please fill in all required fields.", "warning");
@@ -167,28 +197,49 @@ const RegistrationScreen = () => {
     // Format date as YYYY-MM-DD
     const formattedDob = dateOfBirth.toISOString().split('T')[0];
 
+    setIsSubmitting(true);
     try {
-      const payload: any = {
-        name,
-        email,
-        role,
-        phone,
-        dob: formattedDob,
-        password,
-        branch_id: selectedBranchId
-      };
+      // Create FormData to support image upload
+      const formData = new FormData();
+      formData.append('name', name.trim());
+      formData.append('email', email.trim().toLowerCase());
+      formData.append('role', role);
+      formData.append('phone', phone.trim());
+      formData.append('dob', formattedDob);
+      formData.append('password', password);
 
-      if (selectedDepartmentId) {
-        payload.department_id = selectedDepartmentId;
-        const dept = deptItems.find(d => d.value === selectedDepartmentId);
-        if (dept) payload.department = dept.label;
-      } else if (manualDepartment) {
-        payload.department = manualDepartment;
+      if (selectedBranchId) {
+        formData.append('branch_id', selectedBranchId);
       }
 
-      console.log("Registering with payload:", JSON.stringify(payload));
+      if (selectedDepartmentId) {
+        formData.append('department_id', selectedDepartmentId);
+        const dept = deptItems.find(d => d.value === selectedDepartmentId);
+        if (dept) formData.append('department', dept.label);
+      } else if (manualDepartment) {
+        formData.append('department', manualDepartment.trim());
+      }
 
-      const { data } = (await register(payload)) as any;
+      if (profilePic) {
+        const fileName = profilePic.split('/').pop() || `profile_${Date.now()}.jpg`;
+        const match = /\.(\w+)$/.exec(fileName);
+        const type = match ? `image/${match[1] === 'jpg' ? 'jpeg' : match[1]}` : `image/jpeg`;
+
+        // React Native specific FormData file object
+        const fileObj = {
+          uri: profilePic,
+          name: fileName,
+          type: type,
+        };
+
+        formData.append('profile_pic', fileObj as any);
+        console.log("Attached profile_pic:", fileObj.name);
+      }
+
+      console.log("Submitting registration to:", api.defaults.baseURL);
+
+      const response = await register(formData);
+      const { data } = response;
       const message = data?.message || "Registered successfully";
       const token = data?.token || data?.accessToken || data?.data?.token;
 
@@ -213,9 +264,13 @@ const RegistrationScreen = () => {
       setSelectedDepartmentId(null);
       setPassword("");
       setSelectedBranchId(null);
+      setProfilePic(null);
     } catch (err: any) {
+      console.error("Full Registration Error:", err);
       const errMsg = err?.response?.data?.message || err.message || "Registration failed";
       showAlert("Error", errMsg, "error");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -289,6 +344,23 @@ const RegistrationScreen = () => {
           </View>
 
           <View style={styles.formContainer}>
+            {/* Profile Pic Upload Section */}
+            <View style={styles.imagePickerSection}>
+              <TouchableOpacity style={styles.imagePickerContainer} onPress={pickImage}>
+                {profilePic ? (
+                  <Image source={{ uri: profilePic }} style={styles.previewImage} />
+                ) : (
+                  <View style={styles.imagePlaceholder}>
+                    <Ionicons name="camera-outline" size={40} color="#008751" />
+                    <Text style={styles.imagePlaceholderText}>Upload Photo</Text>
+                  </View>
+                )}
+                <View style={styles.editBadge}>
+                  <Ionicons name="pencil" size={14} color="#fff" />
+                </View>
+              </TouchableOpacity>
+            </View>
+
             {/* Personal Info Section */}
             <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Personal Information</Text>
 
@@ -473,9 +545,20 @@ const RegistrationScreen = () => {
             </View>
 
             {/* Register Button */}
-            <TouchableOpacity style={styles.registerButton} onPress={handleRegister} activeOpacity={0.8}>
-              <Text style={styles.registerButtonText}>Create Account</Text>
-              <Ionicons name="arrow-forward" size={20} color="#fff" style={{ marginLeft: 8 }} />
+            <TouchableOpacity
+              style={[styles.registerButton, isSubmitting && { opacity: 0.7 }]}
+              onPress={handleRegister}
+              activeOpacity={0.8}
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? (
+                <ActivityIndicator color="#fff" size="small" />
+              ) : (
+                <>
+                  <Text style={styles.registerButtonText}>Create Account</Text>
+                  <Ionicons name="arrow-forward" size={20} color="#fff" style={{ marginLeft: 8 }} />
+                </>
+              )}
             </TouchableOpacity>
 
             <View style={styles.footer}>
@@ -602,6 +685,54 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     textTransform: 'uppercase',
     letterSpacing: 1,
+  },
+  imagePickerSection: {
+    alignItems: 'center',
+    marginVertical: 15,
+  },
+  imagePickerContainer: {
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    backgroundColor: '#fff',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#008751',
+    borderStyle: 'dashed',
+    overflow: 'visible',
+    elevation: 3,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+  previewImage: {
+    width: 106,
+    height: 106,
+    borderRadius: 53,
+  },
+  imagePlaceholder: {
+    alignItems: 'center',
+  },
+  imagePlaceholderText: {
+    fontSize: 12,
+    color: '#008751',
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  editBadge: {
+    position: 'absolute',
+    bottom: 2,
+    right: 2,
+    backgroundColor: '#008751',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#fff',
   },
   inputGroup: {
     flexDirection: 'row',

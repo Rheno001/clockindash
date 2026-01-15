@@ -1,6 +1,6 @@
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { api, getAllUsers, setAuthToken } from "@/services/api";
+import { api, getAllUsers, getImageUrl, setAuthToken } from "@/services/api";
 import { getToken } from "@/services/auth";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -19,7 +19,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 interface User {
-    _id: string;
+    id: string;
     name: string;
     email: string;
     role: string;
@@ -68,7 +68,7 @@ export default function StaffScreen() {
         setLoading(true);
         try {
             const sessionToken = await getToken();
-            const tokensToTry = [ sessionToken].filter(Boolean) as string[];
+            const tokensToTry = [sessionToken].filter(Boolean) as string[];
 
             let allStaff: User[] = [];
             let success = false;
@@ -160,7 +160,7 @@ export default function StaffScreen() {
                                             });
                                         }
                                     });
-                                } catch (e:any) { 
+                                } catch (e: any) {
                                     console.log(`Failed to fetch branch ${bId} employees: ${e.message}`);
                                 }
                             }
@@ -226,35 +226,68 @@ export default function StaffScreen() {
     };
 
     const renderUserItem = ({ item }: { item: User }) => (
-        <TouchableOpacity style={[styles.userCard, { backgroundColor: colors.card, shadowColor: actualTheme === 'dark' ? '#000' : '#000' }]} onPress={() => { /* Navigate to details if needed */ }}>
+        <TouchableOpacity
+            style={[
+                styles.userCard,
+                {
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                    shadowColor: '#000',
+                }
+            ]}
+            onPress={() => {
+                router.push(`/staff-details/${item.id}` as any);
+            }}
+        >
             <View style={styles.avatarContainer}>
                 {item.profile_pic_url ? (
-                    <Image source={{ uri: item.profile_pic_url }} style={styles.avatar} />
+                    <Image source={{ uri: getImageUrl(item.profile_pic_url) as string }} style={styles.avatar} />
                 ) : (
-                    <View style={[styles.avatarPlaceholder, { backgroundColor: actualTheme === 'dark' ? '#1a332a' : '#e0f2f1' }]}>
-                        <Text style={[styles.avatarText, { color: colors.primary }]}>{item.name?.charAt(0).toUpperCase() || "?"}</Text>
+                    <View style={[styles.avatarPlaceholder, { backgroundColor: colors.primary + '15' }]}>
+                        <Text style={[styles.avatarText, { color: colors.primary }]}>
+                            {item.name
+                                ? item.name.split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2)
+                                : "?"}
+                        </Text>
                     </View>
                 )}
             </View>
+
             <View style={styles.userInfo}>
-                <Text style={[styles.userName, { color: colors.text }]}>{item.name}</Text>
-                <Text style={[styles.userRole, { color: colors.primary }]}>{item.role}</Text>
+                <View style={styles.nameRow}>
+                    <Text style={[styles.userName, { color: colors.text }]} numberOfLines={1}>
+                        {item.name}
+                    </Text>
+                    <View style={[styles.roleBadge, { backgroundColor: colors.primary + '15' }]}>
+                        <Text style={[styles.roleBadgeText, { color: colors.primary }]}>
+                            {(item.role || 'STAFF').replace(/_/g, ' ')}
+                        </Text>
+                    </View>
+                </View>
+
                 <View style={styles.metaContainer}>
                     {item.department && (
                         <View style={styles.metaItem}>
                             <Ionicons name="briefcase-outline" size={12} color={colors.textSecondary} />
-                            <Text style={[styles.metaText, { color: colors.textSecondary }]}>{item.department.name}</Text>
+                            <Text style={[styles.metaText, { color: colors.textSecondary }]} numberOfLines={1}>
+                                {item.department.name}
+                            </Text>
                         </View>
                     )}
                     {item.branch && (
-                        <View style={styles.metaItem}>
+                        <View style={[styles.metaItem, { marginLeft: 12 }]}>
                             <Ionicons name="location-outline" size={12} color={colors.textSecondary} />
-                            <Text style={[styles.metaText, { color: colors.textSecondary }]}>{item.branch.name}</Text>
+                            <Text style={[styles.metaText, { color: colors.textSecondary }]} numberOfLines={1}>
+                                {item.branch.name}
+                            </Text>
                         </View>
                     )}
                 </View>
             </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.icon} />
+
+            {/* <View style={styles.chevronWrapper}>
+                <Ionicons name="chevron-forward" size={18} color={colors.textSecondary + '50'} />
+            </View> */}
         </TouchableOpacity>
     );
 
@@ -298,7 +331,7 @@ export default function StaffScreen() {
                 <FlatList
                     data={filteredUsers}
                     renderItem={renderUserItem}
-                    keyExtractor={(item) => item._id || Math.random().toString()}
+                    keyExtractor={(item) => item.id || Math.random().toString()}
                     contentContainerStyle={styles.listContent}
                     showsVerticalScrollIndicator={false}
                     refreshing={refreshing}
@@ -331,42 +364,52 @@ const styles = StyleSheet.create({
         borderBottomColor: "#e1e4e8",
     },
     headerTitle: {
-        fontSize: 20,
-        fontWeight: "700",
-        color: "#1f2937",
+        fontSize: 22,
+        fontWeight: "800",
+        letterSpacing: -0.5,
     },
     addButton: {
         flexDirection: "row",
         alignItems: "center",
-        backgroundColor: "#008751",
-        paddingVertical: 8,
-        paddingHorizontal: 12,
-        borderRadius: 6,
+        paddingVertical: 10,
+        paddingHorizontal: 16,
+        borderRadius: 10,
+        elevation: 2,
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
     },
     addButtonText: {
         color: "#fff",
-        fontSize: 14,
-        fontWeight: "600",
-        marginLeft: 4,
+        fontSize: 13,
+        fontWeight: "800",
+        marginLeft: 6,
+        textTransform: 'uppercase',
+        letterSpacing: 0.5,
     },
     searchContainer: {
         flexDirection: "row",
         alignItems: "center",
-        backgroundColor: "#fff",
-        margin: 20,
-        paddingHorizontal: 15,
-        borderRadius: 8,
+        marginHorizontal: 20,
+        marginVertical: 10,
+        paddingHorizontal: 16,
+        borderRadius: 12,
         borderWidth: 1,
-        borderColor: "#e5e7eb",
-        height: 45,
+        height: 50,
+        elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.05,
+        shadowRadius: 5,
     },
     searchIcon: {
-        marginRight: 10,
+        marginRight: 12,
+        opacity: 0.6,
     },
     searchInput: {
         flex: 1,
-        fontSize: 15,
-        color: "#333",
+        fontSize: 16,
+        fontWeight: '500',
     },
     listContent: {
         paddingHorizontal: 20,
@@ -380,51 +423,63 @@ const styles = StyleSheet.create({
     userCard: {
         flexDirection: "row",
         alignItems: "center",
-        backgroundColor: "#fff",
-        borderRadius: 10,
-        padding: 15,
+        borderRadius: 16,
+        padding: 12,
         marginBottom: 12,
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 2,
-        elevation: 2,
+        borderWidth: 1,
+        elevation: 3,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.1,
+        shadowRadius: 10,
     },
     avatarContainer: {
-        marginRight: 15,
+        marginRight: 12,
     },
     avatar: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
+        width: 48,
+        height: 48,
+        borderRadius: 24,
     },
     avatarPlaceholder: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: "#e0f2f1",
+        width: 48,
+        height: 48,
+        borderRadius: 24,
         justifyContent: "center",
         alignItems: "center",
     },
     avatarText: {
-        fontSize: 20,
-        fontWeight: "700",
-        color: "#008751",
+        fontSize: 16,
+        fontWeight: "800",
     },
     userInfo: {
         flex: 1,
+        justifyContent: 'center',
+    },
+    nameRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 6,
     },
     userName: {
-        fontSize: 16,
-        fontWeight: "600",
-        color: "#1f2937",
-        marginBottom: 2,
+        fontSize: 15,
+        fontWeight: "700",
+        flex: 1,
+        marginRight: 8,
+    },
+    roleBadge: {
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        borderRadius: 6,
+    },
+    roleBadgeText: {
+        fontSize: 10,
+        fontWeight: "800",
+        textTransform: "uppercase",
+        letterSpacing: 0.5,
     },
     userRole: {
-        fontSize: 13,
-        color: "#008751",
-        fontWeight: "500",
-        marginBottom: 4,
+        display: 'none', // Removed in favor of roleBadge
     },
     metaContainer: {
         flexDirection: "row",
@@ -436,9 +491,13 @@ const styles = StyleSheet.create({
         marginRight: 12,
     },
     metaText: {
-        fontSize: 12,
-        color: "#6b7280",
+        fontSize: 11,
         marginLeft: 4,
+        fontWeight: '500',
+    },
+    chevronWrapper: {
+        marginLeft: 8,
+        opacity: 0.8,
     },
     emptyContainer: {
         alignItems: "center",

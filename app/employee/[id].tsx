@@ -1,5 +1,5 @@
 import { useTheme } from '@/contexts/ThemeContext';
-import { api } from '@/services/api';
+import { api, getImageUrl } from '@/services/api';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
@@ -110,7 +110,7 @@ export default function EmployeeDetailsScreen() {
                 <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.border }]}>
                     <View style={styles.avatarContainer}>
                         {employee.profile_pic_url ? (
-                            <Image source={{ uri: employee.profile_pic_url }} style={styles.avatarImage} />
+                            <Image source={{ uri: getImageUrl(employee.profile_pic_url) as string }} style={styles.avatarImage} />
                         ) : (
                             <View style={[styles.avatarPlaceholder, { backgroundColor: actualTheme === 'dark' ? colors.primary + '20' : '#e6f4ea' }]}>
                                 <Text style={[styles.avatarText, { color: colors.primary }]}>

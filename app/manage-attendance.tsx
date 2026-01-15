@@ -283,12 +283,13 @@ export default function ManageAttendanceScreen() {
                                 // DAILY RECORDS RENDER
                                 dailyRecords.length > 0 ? (
                                     dailyRecords.map((record, index) => (
-                                        <View
+                                        <TouchableOpacity
                                             key={record.id}
                                             style={[
                                                 styles.recordCardDetailed,
                                                 { backgroundColor: colors.card, shadowColor: "#000" }
                                             ]}
+                                            onPress={() => router.push(`/staff-details/${record.userId}` as any)}
                                         >
                                             <View style={styles.cardMainRow}>
                                                 <View style={[styles.avatarContainer, { backgroundColor: colors.background }]}>
@@ -329,7 +330,7 @@ export default function ManageAttendanceScreen() {
                                                     <Text style={[styles.timeValueLarge, { color: colors.primary, fontWeight: '800' }]}>{record.hoursWorked}h</Text>
                                                 </View>
                                             </View>
-                                        </View>
+                                        </TouchableOpacity>
                                     ))
                                 ) : (
                                     <View style={styles.emptyContainerDetails}>
@@ -341,7 +342,11 @@ export default function ManageAttendanceScreen() {
                                 // WEEKLY/MONTHLY METRICS RENDER
                                 userMetrics.length > 0 ? (
                                     userMetrics.map((metric) => (
-                                        <View key={metric.userId} style={[styles.recordCardDetailed, { backgroundColor: colors.card, shadowColor: "#000" }]}>
+                                        <TouchableOpacity
+                                            key={metric.userId}
+                                            style={[styles.recordCardDetailed, { backgroundColor: colors.card, shadowColor: "#000" }]}
+                                            onPress={() => router.push(`/staff-details/${metric.userId}` as any)}
+                                        >
                                             <View style={styles.cardMainRow}>
                                                 <View style={[styles.avatarContainer, { backgroundColor: colors.background }]}>
                                                     <Text style={[styles.avatarText, { color: colors.text }]}>
@@ -376,7 +381,7 @@ export default function ManageAttendanceScreen() {
                                                     <Text style={[styles.statValCompact, { color: colors.text }]}>{metric.totalHours} hrs</Text>
                                                 </View>
                                             </View>
-                                        </View>
+                                        </TouchableOpacity>
                                     ))
                                 ) : (
                                     <View style={styles.emptyContainerDetails}>

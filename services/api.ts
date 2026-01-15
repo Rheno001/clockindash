@@ -3,23 +3,60 @@ import axios from "axios";
 
 // Use environment variable if available; otherwise fall back to the production URL.
 const PRIMARY_URL = "https://urni-project-backend-44bx.onrender.com";
-const SECONDARY_URL = "https://urni-project-backend.onrender.com";
+const LOCAL_URL = "http://192.168.1.100:5500"; // Typical local IP, change as needed
 
-const BASE_URL = (process.env?.API_BASE_URL as string) || (process.env?.REACT_NATIVE_API_BASE_URL as string) || PRIMARY_URL;
+export const BASE_URL = (process.env?.API_BASE_URL as string) || (process.env?.REACT_NATIVE_API_BASE_URL as string) || PRIMARY_URL;
+
+console.log('--- API CONFIGURATION ---');
+console.log('Target BASE_URL:', BASE_URL);
+
+/**
+ * Helper to ensure image URLs are absolute and use the correct base URL
+ */
+export const getImageUrl = (url?: string | null) => {
+  if (!url) return null;
+  // If it's already a full http URL, return it
+  if (url.startsWith('http')) {
+    // If the URL contains localhost but we are not on localhost, we might need to swap it
+    // But for now, let's assume if it has http it's mostly correct or at least attempted
+    return url;
+  }
+  // Otherwise, join with BASE_URL
+  // Ensure we don't have double slashes
+  const cleanPath = url.startsWith('/') ? url.slice(1) : url;
+  return `${BASE_URL}/${cleanPath}`;
+};
 
 export const api = axios.create({
   baseURL: BASE_URL,
-  headers: {
-    "Content-Type": "application/json",
-  },
-  timeout: 15000, // Increase timeout for Render cold starts
+  timeout: 60000, // 1 minute for image uploads
 });
 
 // Add request interceptor for debugging
 api.interceptors.request.use(request => {
-  console.log('Starting Request:', request.method?.toUpperCase(), request.url);
-  console.log('Headers:', JSON.stringify(request.headers));
+  console.log(`[API Request] ${request.method?.toUpperCase()} ${request.url}`);
+  if (request.data instanceof FormData) {
+    console.log('[API Request] Sending FormData payload');
+  }
   return request;
+}, error => {
+  console.error('[API Request Error]', error);
+  return Promise.reject(error);
+});
+
+// Add response interceptor for debugging
+api.interceptors.response.use(response => {
+  console.log(`[API Response] ${response.status} from ${response.config.url}`);
+  return response;
+}, error => {
+  if (error.response) {
+    console.error(`[API Response Error] ${error.response.status}:`, error.response.data);
+  } else if (error.request) {
+    console.error('[API No Response]', error.request);
+  } else {
+    console.error('[API Error Message]', error.message);
+  }
+  return Promise.reject(error);
 });
 
 export const setAuthToken = (token?: string | null) => {
@@ -33,7 +70,18 @@ export const setAuthToken = (token?: string | null) => {
 export const clearAuthToken = () => setAuthToken(null);
 
 // Auth endpoints
-export const register = (payload: Record<string, any>) => api.post("/api/auth/register", payload);
+// Auth endpoints
+export const register = (payload: any) => {
+  if (payload instanceof FormData) {
+    return api.post("/api/auth/register", payload, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+      transformRequest: (data) => data,
+    });
+  }
+  return api.post("/api/auth/register", payload);
+};
 export const login = (payload: Record<string, any>) => api.post("/api/auth/login", payload);
 
 // Attendance endpoints
@@ -54,7 +102,7 @@ export const getStaffAttendance = (branchId?: string) =>
 export const getAttendanceStatuses = () => api.get("/api/lookups/attendance-statuses");
 
 // Get attendance statistics (for CEO/ME_QC)
-export const getAttendanceStats = (params?: { period?: 'day' | 'week' | 'month'; date?: string }) =>
+export const getAttendanceStats = (params?: { period?: string; date?: string; userId?: string; branchId?: string; departmentId?: string }) =>
   api.get("/api/attendance/metrics", { params }); // Fixed endpoint for Admin/Manager stats
 
 // Get logged-in user's attendance metrics
@@ -156,6 +204,9 @@ export const createLeaveRequest = (payload: { type: string; reason: string; star
   api.post("/api/leave", payload);
 
 export const getMyLeaveRequests = (params?: { page?: number; limit?: number }) => api.get("/api/leave", { params });
+
+export const getUserLeaveRequests = (userId: string, params?: { page?: number; limit?: number }) =>
+  api.get(`/api/leave/user/${userId}`, { params });
 
 export const getPendingLeaveRequests = () => api.get("/api/leave/pending");
 

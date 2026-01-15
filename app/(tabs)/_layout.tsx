@@ -4,10 +4,9 @@ import React from 'react';
 import { HapticTab } from '@/components/haptic-tab';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useAuth } from '@/contexts/AuthContext';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+
 
 export default function TabLayout() {
-  const colorScheme = useColorScheme();
   const { userRole } = useAuth();
 
   // Check if user has admin privileges for actions
@@ -79,6 +78,7 @@ export default function TabLayout() {
         options={{
           title: 'Tickets',
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="clipboard.fill" color={color} />,
+          href: userRole && ['GENERAL_STAFF', 'DEPARTMENT_HEAD'].includes(userRole) ? undefined : null,
         }}
       />
     </Tabs>
