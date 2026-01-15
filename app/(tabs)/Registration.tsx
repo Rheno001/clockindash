@@ -1,4 +1,4 @@
-// app/(tabs)/Registration.tsx
+import CustomAlert, { AlertType } from "@/components/CustomAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { getBranches, getDepartments, register } from "@/services/api";
@@ -6,25 +6,39 @@ import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
+
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  View,
+  View
 } from "react-native";
 import DropDownPicker from 'react-native-dropdown-picker';
+import { SafeAreaView } from "react-native-safe-area-context";
+
 
 // Role options
 const ROLES = ['GENERAL_STAFF', 'DEPARTMENT_HEAD', 'ADMIN', 'ME_QC', 'CEO'];
+
+const formatRoleLabel = (role: string) => {
+  switch (role) {
+    case 'GENERAL_STAFF':
+      return 'GENERAL STAFF';
+    case 'DEPARTMENT_HEAD':
+      return 'DEPARTMENT HEAD';
+    case 'ME_QC':
+      return 'ME&QC';
+    default:
+      return role;
+  }
+};
 
 const RegistrationScreen = () => {
   const { isAuthenticated, userRole, isLoading } = useAuth();
@@ -44,7 +58,7 @@ const RegistrationScreen = () => {
   // Dropdown States
   const [role, setRole] = useState(null);
   const [roleOpen, setRoleOpen] = useState(false);
-  const [roleItems, setRoleItems] = useState(ROLES.map(r => ({ label: r, value: r })));
+  const [roleItems, setRoleItems] = useState(ROLES.map(r => ({ label: formatRoleLabel(r), value: r })));
 
   const [selectedBranchId, setSelectedBranchId] = useState(null);
   const [branchOpen, setBranchOpen] = useState(false);
@@ -57,6 +71,23 @@ const RegistrationScreen = () => {
   const [deptItems, setDeptItems] = useState<any[]>([]);
   const [loadingDepartments, setLoadingDepartments] = useState(false);
   const [manualDepartment, setManualDepartment] = useState("");
+
+  // Alert State
+  const [alertVisible, setAlertVisible] = useState(false);
+  const [alertTitle, setAlertTitle] = useState("");
+  const [alertMessage, setAlertMessage] = useState("");
+  const [alertType, setAlertType] = useState<AlertType>("info");
+  const [onAlertConfirm, setOnAlertConfirm] = useState<(() => void) | undefined>(undefined);
+  const [alertButtons, setAlertButtons] = useState<any[] | undefined>(undefined);
+
+  const showAlert = (title: string, message: string, type: AlertType = "info", onConfirm?: () => void, buttons?: any[]) => {
+    setAlertTitle(title);
+    setAlertMessage(message);
+    setAlertType(type);
+    setOnAlertConfirm(() => onConfirm);
+    setAlertButtons(buttons);
+    setAlertVisible(true);
+  };
 
   // Check for access permissions
   const allowedRoles = ['CEO', 'ME_QC', 'ADMIN'];
@@ -129,7 +160,7 @@ const RegistrationScreen = () => {
 
   const handleRegister = async () => {
     if (!name || !email || !role || !phone || !password || !selectedBranchId) {
-      Alert.alert("Error", "Please fill in all required fields.");
+      showAlert("Error", "Please fill in all required fields.", "warning");
       return;
     }
 
@@ -170,7 +201,7 @@ const RegistrationScreen = () => {
         }
       }
 
-      Alert.alert("Success", message);
+      showAlert("Success", message, "success");
 
       // Reset all fields
       setName("");
@@ -184,7 +215,7 @@ const RegistrationScreen = () => {
       setSelectedBranchId(null);
     } catch (err: any) {
       const errMsg = err?.response?.data?.message || err.message || "Registration failed";
-      Alert.alert("Error", errMsg);
+      showAlert("Error", errMsg, "error");
     }
   };
 
@@ -232,8 +263,12 @@ const RegistrationScreen = () => {
 
   // Show registration form if user has access
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-      <StatusBar barStyle="light-content" backgroundColor="#008751" />
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+      <StatusBar
+        barStyle={actualTheme === 'dark' ? "light-content" : "light-content"}
+        backgroundColor="transparent"
+        translucent={true}
+      />
 
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -333,17 +368,21 @@ const RegistrationScreen = () => {
 
             {/* Branch Picker */}
             <View style={[styles.pickerContainer, { zIndex: 3000 }]}>
-              <Text style={[styles.pickerLabel, { color: colors.text }]}>Branch *</Text>
+              <Text style={[styles.pickerLabel, { color: colors.text }]}>Branch</Text>
               <DropDownPicker
                 open={branchOpen}
                 value={selectedBranchId}
                 items={branchItems}
+                onOpen={() => {
+                  setDeptOpen(false);
+                  setRoleOpen(false);
+                }}
                 setOpen={setBranchOpen}
                 setValue={setSelectedBranchId}
                 setItems={setBranchItems}
                 placeholder="Select Branch"
+                listMode="SCROLLVIEW"
                 loading={loadingBranches}
-                listMode="MODAL"
                 searchable={true}
                 searchPlaceholder="Search branches..."
                 style={[styles.pickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
@@ -362,12 +401,16 @@ const RegistrationScreen = () => {
                 open={deptOpen}
                 value={selectedDepartmentId}
                 items={deptItems}
+                onOpen={() => {
+                  setBranchOpen(false);
+                  setRoleOpen(false);
+                }}
                 setOpen={setDeptOpen}
                 setValue={setSelectedDepartmentId}
                 setItems={setDeptItems}
                 placeholder="Select Department"
+                listMode="SCROLLVIEW"
                 loading={loadingDepartments}
-                listMode="MODAL"
                 searchable={true}
                 style={[styles.pickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
                 textStyle={{ color: colors.text, fontSize: 16 }}
@@ -395,11 +438,15 @@ const RegistrationScreen = () => {
                 open={roleOpen}
                 value={role}
                 items={roleItems}
+                onOpen={() => {
+                  setBranchOpen(false);
+                  setDeptOpen(false);
+                }}
                 setOpen={setRoleOpen}
                 setValue={setRole}
                 setItems={setRoleItems}
                 placeholder="Select Role"
-                listMode="MODAL"
+                listMode="SCROLLVIEW"
                 style={[styles.pickerButton, { backgroundColor: colors.card, borderColor: colors.border }]}
                 textStyle={{ color: colors.text, fontSize: 16 }}
                 labelStyle={{ color: colors.text }}
@@ -439,6 +486,16 @@ const RegistrationScreen = () => {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <CustomAlert
+        visible={alertVisible}
+        title={alertTitle}
+        message={alertMessage}
+        type={alertType}
+        onClose={() => setAlertVisible(false)}
+        onConfirm={onAlertConfirm}
+        buttons={alertButtons}
+      />
     </SafeAreaView>
   );
 };
@@ -499,7 +556,6 @@ const styles = StyleSheet.create({
   },
   header: {
     backgroundColor: "#008751",
-    paddingTop: 60,
     paddingBottom: 50,
     alignItems: "center",
     borderBottomLeftRadius: 40,

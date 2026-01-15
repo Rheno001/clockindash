@@ -5,7 +5,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface Branch {
     id: string;
@@ -199,56 +200,69 @@ export default function CreateBranchScreen() {
     };
 
     return (
-        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-            <StatusBar barStyle={actualTheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={colors.background} />
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
+            {/* Header */}
+            <View style={[styles.pageHeader, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
+                <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+                    <Ionicons name="arrow-back" size={24} color={colors.text} />
+                </TouchableOpacity>
+                <Text style={[styles.headerTitleText, { color: colors.text }]}>Create Branch</Text>
+                <View style={{ width: 40 }} />
+            </View>
+
             <ScrollView
                 contentContainerStyle={styles.scrollContent}
                 refreshControl={
                     <RefreshControl refreshing={fetchingBranches} onRefresh={fetchBranches} colors={[colors.primary]} tintColor={colors.primary} />
                 }
             >
-                <Text style={[styles.title, { color: colors.primary }]}>Create Branch</Text>
-                <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Using Device Location</Text>
+                <Text style={[styles.title, { color: colors.primary }]}>Using GPS Location</Text>
+                <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Detection is automatic</Text>
 
                 <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.border }]}>
-                {addressDetails ? (
-                    <>
-                        <Text style={[styles.label, { color: colors.text }]}><Text style={[styles.bold, { color: colors.text }]}>Name:</Text> {addressDetails.name}</Text>
-                        <Text style={[styles.label, { color: colors.text }]}><Text style={[styles.bold, { color: colors.text }]}>City:</Text> {addressDetails.city}</Text>
-                        <Text style={[styles.label, { color: colors.text }]}><Text style={[styles.bold, { color: colors.text }]}>Address:</Text> {addressDetails.address}</Text>
-                    </>
-                ) : (
-                    <View style={styles.loadingLocation}>
-                        <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Fetching address details...</Text>
-                    </View>
-                )}
-
-                <View style={[styles.divider, { backgroundColor: colors.border }]} />
-
-                <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>GPS Coordinates</Text>
-                {location ? (
-                    <>
-                        <Text style={[styles.gpsText, { color: colors.primary }]}>Latitude: {location.lat}</Text>
-                        <Text style={[styles.gpsText, { color: colors.primary }]}>Longitude: {location.long}</Text>
-                        <View style={[styles.badge, { backgroundColor: colors.primary }]}>
-                            <Ionicons name="checkmark-circle" size={16} color="#fff" />
-                            <Text style={styles.badgeText}>Live Location Detected</Text>
+                    {addressDetails ? (
+                        <>
+                            <Text style={[styles.label, { color: colors.text }]}><Text style={[styles.bold, { color: colors.text }]}>Name:</Text> {addressDetails.name}</Text>
+                            <Text style={[styles.label, { color: colors.text }]}><Text style={[styles.bold, { color: colors.text }]}>City:</Text> {addressDetails.city}</Text>
+                            <Text style={[styles.label, { color: colors.text }]}><Text style={[styles.bold, { color: colors.text }]}>Address:</Text> {addressDetails.address}</Text>
+                        </>
+                    ) : (
+                        <View style={styles.loadingLocation}>
+                            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Fetching address details...</Text>
                         </View>
-                    </>
-                ) : (
-                    <View style={styles.loadingLocation}>
-                        <ActivityIndicator size="small" color={colors.primary} />
-                        <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Detecting location...</Text>
-                        {locationError && <Text style={[styles.errorText, { color: colors.error }]}>{locationError}</Text>}
-                        <TouchableOpacity onPress={getCurrentLocation} style={styles.retryBtn}>
-                            <Text style={[styles.retryText, { color: colors.primary }]}>Retry</Text>
-                        </TouchableOpacity>
-                    </View>
-                )}
+                    )}
 
-                <View style={[styles.divider, { backgroundColor: colors.border }]} />
-                <Text style={[styles.label, { color: colors.text }]}><Text style={[styles.bold, { color: colors.text }]}>Radius:</Text> 50m</Text>
-            </View>
+                    <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+                    <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>GPS Coordinates</Text>
+                    {location ? (
+                        <>
+                            <Text style={[styles.gpsText, { color: colors.primary }]}>Latitude: {location.lat}</Text>
+                            <Text style={[styles.gpsText, { color: colors.primary }]}>Longitude: {location.long}</Text>
+                            <View style={[styles.badge, { backgroundColor: colors.primary }]}>
+                                <Ionicons name="checkmark-circle" size={16} color="#fff" />
+                                <Text style={styles.badgeText}>Live Location Detected</Text>
+                            </View>
+                        </>
+                    ) : (
+                        <View style={styles.loadingLocation}>
+                            <ActivityIndicator size="small" color={colors.primary} />
+                            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Detecting location...</Text>
+                            {locationError && <Text style={[styles.errorText, { color: colors.error }]}>{locationError}</Text>}
+                            <TouchableOpacity onPress={getCurrentLocation} style={styles.retryBtn}>
+                                <Text style={[styles.retryText, { color: colors.primary }]}>Retry</Text>
+                            </TouchableOpacity>
+                        </View>
+                    )}
+
+                    <View style={[styles.divider, { backgroundColor: colors.border }]} />
+                    <Text style={[styles.label, { color: colors.text }]}><Text style={[styles.bold, { color: colors.text }]}>Radius:</Text> 50m</Text>
+                </View>
 
                 <TouchableOpacity
                     style={[styles.button, { backgroundColor: colors.primary }, (!location || loading) && styles.buttonDisabled]}
@@ -311,6 +325,21 @@ const styles = StyleSheet.create({
         fontSize: 16,
         textAlign: 'center',
         marginBottom: 30,
+    },
+    pageHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 16,
+        paddingVertical: 15,
+        borderBottomWidth: 1,
+    },
+    backBtn: {
+        padding: 4,
+    },
+    headerTitleText: {
+        fontSize: 18,
+        fontWeight: 'bold',
     },
     card: {
         padding: 25,

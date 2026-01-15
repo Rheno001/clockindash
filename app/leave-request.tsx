@@ -1,3 +1,4 @@
+import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { api, createLeaveRequest, getMyLeaveRequests, getPendingLeaveRequests, setAuthToken } from '@/services/api';
@@ -7,11 +8,9 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     Modal,
-    Platform,
-    SafeAreaView,
     ScrollView,
+    StatusBar,
     StyleSheet,
     Text,
     TextInput,
@@ -19,6 +18,8 @@ import {
     View
 } from 'react-native';
 import { Calendar } from 'react-native-calendars';
+import DropDownPicker from 'react-native-dropdown-picker';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface LeaveRequest {
     id: string;
@@ -50,14 +51,40 @@ export default function LeaveManagementScreen() {
 
     // Form State
     const [type, setType] = useState('LEAVE');
+    const [typeOpen, setTypeOpen] = useState(false);
+    const [typeItems, setTypeItems] = useState([
+        { label: 'Leave', value: 'LEAVE' },
+        { label: 'Medical / Sick', value: 'MEDICAL' },
+        { label: 'Work Related', value: 'WORK' },
+        { label: 'Education', value: 'EDUCATION' },
+        { label: 'Vacation', value: 'VACATION' },
+        { label: 'Maternity', value: 'MATERNITY' },
+        { label: 'Paternity', value: 'PATERNITY' },
+        { label: 'Others', value: 'OTHERS' },
+    ]);
     const [reason, setReason] = useState('');
     const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
     const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
     const [showCalendar, setShowCalendar] = useState(false);
-    const [selectingEndDate, setSelectingEndDate] = useState(false);
+    const [activeDateMode, setActiveDateMode] = useState<'START' | 'END'>('START');
     const [loading, setLoading] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [responding, setResponding] = useState(false);
+
+    // Alert State
+    const [alertVisible, setAlertVisible] = useState(false);
+    const [alertTitle, setAlertTitle] = useState("");
+    const [alertMessage, setAlertMessage] = useState("");
+    const [alertType, setAlertType] = useState<AlertType>("info");
+    const [onAlertConfirm, setOnAlertConfirm] = useState<(() => void) | undefined>(undefined);
+
+    const showAlert = (title: string, message: string, type: AlertType = "info", onConfirm?: () => void) => {
+        setAlertTitle(title);
+        setAlertMessage(message);
+        setAlertType(type);
+        setOnAlertConfirm(() => onConfirm);
+        setAlertVisible(true);
+    };
 
     // Data State
     const [myRequests, setMyRequests] = useState<LeaveRequest[]>([]);
@@ -70,7 +97,7 @@ export default function LeaveManagementScreen() {
     const [showResponseModal, setShowResponseModal] = useState(false);
     const [responseComment, setResponseComment] = useState('');
 
-    const isApprover = userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD', 'ADMIN'].includes(userRole);
+    const isApprover = userRole && ['ME_QC', 'DEPARTMENT_HEAD', 'HOD', 'ADMIN'].includes(userRole);
 
     useEffect(() => {
         fetchData();
@@ -81,13 +108,13 @@ export default function LeaveManagementScreen() {
         try {
             const token = await getToken();
             if (!token) {
-                Alert.alert('Not Logged In', 'Please log in again.');
+                showAlert('Not Logged In', 'Please log in again.', 'error');
                 return;
             }
             setAuthToken(token);
 
             if (activeTab === 'my-requests') {
-                const res: any = await getMyLeaveRequests();
+                const res: any = await getMyLeaveRequests({ limit: 50 });
                 const data = res.data?.data || res.data || [];
                 setMyRequests(Array.isArray(data) ? data : []);
             } else if (activeTab === 'approvals' && isApprover) {
@@ -104,12 +131,12 @@ export default function LeaveManagementScreen() {
 
     const handleSubmit = async () => {
         if (!reason.trim()) {
-            Alert.alert("Required", "Please provide a reason for your request.");
+            showAlert("Required", "Please provide a reason for your request.", "warning");
             return;
         }
 
         if (new Date(endDate) < new Date(startDate)) {
-            Alert.alert("Invalid Dates", "End date cannot be before start date.");
+            showAlert("Invalid Dates", "End date cannot be before start date.", "warning");
             return;
         }
 
@@ -117,7 +144,7 @@ export default function LeaveManagementScreen() {
         try {
             const token = await getToken();
             if (!token) {
-                Alert.alert('Not Logged In', 'Please log in again.');
+                showAlert('Not Logged In', 'Please log in again.', 'error');
                 return;
             }
             setAuthToken(token);
@@ -132,16 +159,16 @@ export default function LeaveManagementScreen() {
             const res: any = await createLeaveRequest(payload);
 
             if (res.data?.status === 'success') {
-                Alert.alert("Success", "Your leave request has been submitted successfully.");
+                showAlert("Success", "Your leave request has been submitted successfully.", "success");
                 setReason('');
                 setType('LEAVE');
                 fetchData();
             } else {
-                Alert.alert("Error", res.data?.message || "Failed to submit request.");
+                showAlert("Error", res.data?.message || "Failed to submit request.", "error");
             }
         } catch (e: any) {
             const msg = e.response?.data?.message || e.message || "An error occurred.";
-            Alert.alert("Submission Failed", msg);
+            showAlert("Submission Failed", msg, "error");
         } finally {
             setSubmitting(false);
         }
@@ -154,7 +181,7 @@ export default function LeaveManagementScreen() {
         try {
             const token = await getToken();
             if (!token) {
-                Alert.alert('Not Logged In', 'Please log in again.');
+                showAlert('Not Logged In', 'Please log in again.', 'error');
                 return;
             }
 
@@ -165,21 +192,22 @@ export default function LeaveManagementScreen() {
             );
 
             if (response.data?.status === 'success') {
-                Alert.alert(
+                showAlert(
                     "Success",
                     action === 'APPROVE'
                         ? "Leave request approved successfully."
-                        : "Leave request rejected."
+                        : "Leave request rejected.",
+                    "success"
                 );
                 setShowResponseModal(false);
                 setShowDetailModal(false);
                 setSelectedRequest(null);
                 fetchData();
             } else {
-                Alert.alert("Error", response.data?.message || "Failed to respond to request.");
+                showAlert("Error", response.data?.message || "Failed to respond to request.", "error");
             }
         } catch (e: any) {
-            Alert.alert("Response Failed", e.response?.data?.message || e.message || "An error occurred.");
+            showAlert("Response Failed", e.response?.data?.message || e.message || "An error occurred.", "error");
         } finally {
             setResponding(false);
         }
@@ -194,7 +222,7 @@ export default function LeaveManagementScreen() {
     };
 
     const permissionTypes = [
-        { label: 'General Leave', value: 'LEAVE', icon: 'walk-outline' },
+        { label: 'Leave', value: 'LEAVE', icon: 'walk-outline' },
         { label: 'Medical / Sick', value: 'MEDICAL', icon: 'medical-outline' },
         { label: 'Work Related', value: 'WORK', icon: 'briefcase-outline' },
         { label: 'Education', value: 'EDUCATION', icon: 'school-outline' },
@@ -210,19 +238,19 @@ export default function LeaveManagementScreen() {
     };
 
     const onDayPress = (day: any) => {
-        if (!selectingEndDate) {
+        if (activeDateMode === 'START') {
             setStartDate(day.dateString);
-            setEndDate(day.dateString);
-            setSelectingEndDate(true);
+            if (endDate < day.dateString) {
+                setEndDate(day.dateString);
+            }
+            setShowCalendar(false);
         } else {
             if (day.dateString < startDate) {
-                setStartDate(day.dateString);
-                setEndDate(day.dateString);
-            } else {
-                setEndDate(day.dateString);
-                setSelectingEndDate(false);
-                setShowCalendar(false);
+                showAlert("Invalid Date", "End date cannot be before start date.", "warning");
+                return;
             }
+            setEndDate(day.dateString);
+            setShowCalendar(false);
         }
     };
 
@@ -255,12 +283,17 @@ export default function LeaveManagementScreen() {
     const currentRequests = activeTab === 'my-requests' ? myRequests : pendingApprovals;
 
     return (
-        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
             <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
                     <Ionicons name="arrow-back" size={24} color={colors.text} />
                 </TouchableOpacity>
-                <Text style={[styles.headerTitle, { color: colors.text }]}>Leave Management</Text>
+                <Text style={[styles.headerTitle, { color: colors.text }]}>Permission Management</Text>
                 <TouchableOpacity onPress={fetchData}>
                     <Ionicons name="refresh" size={24} color={colors.primary} />
                 </TouchableOpacity>
@@ -298,52 +331,86 @@ export default function LeaveManagementScreen() {
                             <Text style={[styles.sectionTitle, { color: colors.text }]}>New Request</Text>
 
                             <Text style={[styles.label, { color: colors.textSecondary }]}>Request Type</Text>
-                            <View style={styles.typeGrid}>
-                                {permissionTypes.map((item) => (
-                                    <TouchableOpacity
-                                        key={item.value}
-                                        style={[
-                                            styles.typeButton,
-                                            { backgroundColor: colors.background, borderColor: colors.border },
-                                            type === item.value && { backgroundColor: actualTheme === 'dark' ? '#064e3b' : '#e6f4ea', borderColor: colors.primary }
-                                        ]}
-                                        onPress={() => setType(item.value)}
-                                    >
-                                        <Ionicons
-                                            name={item.icon as any}
-                                            size={16}
-                                            color={type === item.value ? colors.primary : colors.textSecondary}
-                                            style={{ marginRight: 6 }}
-                                        />
-                                        <Text style={[styles.typeButtonText, { color: colors.textSecondary }, type === item.value && { color: colors.primary, fontWeight: '700' }]}>
-                                            {item.label}
-                                        </Text>
-                                    </TouchableOpacity>
-                                ))}
+                            <View style={[styles.typeGrid, { zIndex: 2000, marginBottom: 20 }]}>
+                                <DropDownPicker
+                                    open={typeOpen}
+                                    value={type}
+                                    items={typeItems}
+                                    setOpen={setTypeOpen}
+                                    setValue={setType}
+                                    setItems={setTypeItems}
+                                    theme={actualTheme === 'dark' ? 'DARK' : 'LIGHT'}
+                                    listMode="MODAL"
+                                    style={{
+                                        backgroundColor: colors.background,
+                                        borderColor: colors.border,
+                                        borderRadius: 16
+                                    }}
+                                    textStyle={{
+                                        color: colors.text,
+                                        fontSize: 15
+                                    }}
+                                    labelStyle={{
+                                        fontWeight: '600'
+                                    }}
+                                    dropDownContainerStyle={{
+                                        backgroundColor: colors.card,
+                                        borderColor: colors.border,
+                                    }}
+                                    placeholder="Select Request Type"
+                                />
                             </View>
 
-                            <View style={styles.dateRow}>
+                            <View style={{ flexDirection: 'row', gap: 12, marginBottom: 15 }}>
                                 <TouchableOpacity
-                                    style={[styles.fullDatePickerButton, { backgroundColor: colors.background, borderColor: colors.border }]}
-                                    onPress={() => { setShowCalendar(true); setSelectingEndDate(false); }}
+                                    style={{
+                                        flex: 1,
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        padding: 16,
+                                        borderRadius: 16,
+                                        borderWidth: 1,
+                                        backgroundColor: colors.background,
+                                        borderColor: colors.border
+                                    }}
+                                    onPress={() => { setActiveDateMode('START'); setShowCalendar(true); }}
                                 >
-                                    <Ionicons name="calendar-outline" size={22} color={colors.primary} />
-                                    <View style={styles.dateLabelContainer}>
-                                        <Text style={[styles.dateRangeLabel, { color: colors.textSecondary }]}>Effective Period</Text>
-                                        <Text style={[styles.dateRangeText, { color: colors.text }]}>
-                                            {startDate === endDate ? startDate : `${startDate} to ${endDate}`}
-                                        </Text>
+                                    <View>
+                                        <Text style={[styles.dateRangeLabel, { color: colors.textSecondary }]}>Start Date</Text>
+                                        <Text style={[styles.dateRangeText, { color: colors.text }]}>{startDate}</Text>
                                     </View>
-                                    <Ionicons name="chevron-forward" size={20} color={colors.icon} />
+                                    <Ionicons name="calendar-outline" size={20} color={colors.primary} />
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={{
+                                        flex: 1,
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        padding: 16,
+                                        borderRadius: 16,
+                                        borderWidth: 1,
+                                        backgroundColor: colors.background,
+                                        borderColor: colors.border
+                                    }}
+                                    onPress={() => { setActiveDateMode('END'); setShowCalendar(true); }}
+                                >
+                                    <View>
+                                        <Text style={[styles.dateRangeLabel, { color: colors.textSecondary }]}>End Date</Text>
+                                        <Text style={[styles.dateRangeText, { color: colors.text }]}>{endDate}</Text>
+                                    </View>
+                                    <Ionicons name="calendar-outline" size={20} color={colors.primary} />
                                 </TouchableOpacity>
                             </View>
 
-                            <Modal visible={showCalendar} transparent animationType="fade">
+                            <Modal visible={showCalendar} transparent statusBarTranslucent={true} animationType="fade">
                                 <View style={styles.modalOverlay}>
                                     <View style={[styles.calendarContainer, { backgroundColor: colors.card }]}>
                                         <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
                                             <Text style={[styles.modalTitle, { color: colors.text }]}>
-                                                {selectingEndDate ? "Select End Date" : "Select Start Date"}
+                                                {activeDateMode === 'END' ? "Select End Date" : "Select Start Date"}
                                             </Text>
                                             <TouchableOpacity onPress={() => setShowCalendar(false)}>
                                                 <Ionicons name="close" size={24} color={colors.text} />
@@ -485,11 +552,11 @@ export default function LeaveManagementScreen() {
             </ScrollView>
 
             {/* Request Detail Modal */}
-            <Modal visible={showDetailModal} transparent animationType="slide">
+            <Modal visible={showDetailModal} transparent statusBarTranslucent={true} animationType="slide">
                 <View style={styles.modalOverlay}>
                     <View style={[styles.detailContainer, { backgroundColor: colors.card }]}>
                         <View style={styles.detailHeader}>
-                            <Text style={[styles.detailTitle, { color: colors.text }]}>Leave Request Details</Text>
+                            <Text style={[styles.detailTitle, { color: colors.text }]}>Permission Request Details</Text>
                             <TouchableOpacity onPress={() => setShowDetailModal(false)}>
                                 <Ionicons name="close-circle" size={28} color={colors.icon} />
                             </TouchableOpacity>
@@ -632,11 +699,11 @@ export default function LeaveManagementScreen() {
             </Modal>
 
             {/* Response Modal */}
-            <Modal visible={showResponseModal} transparent animationType="slide">
+            <Modal visible={showResponseModal} transparent statusBarTranslucent={true} animationType="slide">
                 <View style={styles.modalOverlay}>
                     <View style={[styles.responseContainer, { backgroundColor: colors.card }]}>
                         <View style={styles.detailHeader}>
-                            <Text style={[styles.detailTitle, { color: colors.text }]}>Respond to Leave Request</Text>
+                            <Text style={[styles.detailTitle, { color: colors.text }]}>Respond to Permission Request</Text>
                             <TouchableOpacity onPress={() => {
                                 setShowResponseModal(false);
                                 setResponseComment('');
@@ -685,6 +752,22 @@ export default function LeaveManagementScreen() {
                     </View>
                 </View>
             </Modal>
+            <CustomAlert
+                visible={alertVisible}
+                title={alertTitle}
+                message={alertMessage}
+                type={alertType}
+                onClose={() => setAlertVisible(false)}
+                buttons={[
+                    {
+                        text: "OK",
+                        onPress: () => {
+                            if (onAlertConfirm) onAlertConfirm();
+                        },
+                        style: "default"
+                    }
+                ]}
+            />
         </SafeAreaView>
     );
 }
@@ -698,7 +781,6 @@ const styles = StyleSheet.create({
         paddingHorizontal: 20,
         paddingVertical: 15,
         borderBottomWidth: 1,
-        paddingTop: Platform.OS === 'android' ? 45 : 15,
     },
     backButton: { padding: 4 },
     headerTitle: { fontSize: 18, fontWeight: '700' },

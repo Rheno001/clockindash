@@ -9,7 +9,6 @@ import {
     ActivityIndicator,
     Alert,
     RefreshControl,
-    SafeAreaView,
     ScrollView,
     StatusBar,
     StyleSheet,
@@ -18,6 +17,7 @@ import {
     TouchableOpacity,
     View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 interface UserProfile {
     id: string;
@@ -259,8 +259,12 @@ export default function AccountScreen() {
     }
 
     return (
-        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-            <StatusBar barStyle={actualTheme === 'dark' ? "light-content" : "light-content"} backgroundColor="#008751" />
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "light-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
 
             {/* Enhanced Header with Theme Support */}
             <View style={[styles.header, { backgroundColor: colors.primary }]}>

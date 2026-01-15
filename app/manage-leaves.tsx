@@ -8,15 +8,15 @@ import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
-    Platform,
     RefreshControl,
-    SafeAreaView,
     ScrollView,
+    StatusBar,
     StyleSheet,
     Text,
     TouchableOpacity,
     View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 function getStatusColor(status: string | undefined | null) {
     switch (status) {
@@ -59,15 +59,28 @@ export default function ManageLeavesScreen() {
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [actingId, setActingId] = useState<string | null>(null);
+    const [isManager, setIsManager] = useState(false);
 
     useEffect(() => {
-        const allowed = ['CEO', 'ME_QC', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD'];
-        if (userRole && !allowed.includes(userRole)) {
-            Alert.alert("Access Denied", "You do not have permission to manage requests.");
-            router.back();
-            return;
-        }
-        fetchPendingRequests();
+        const checkAccess = async () => {
+            try {
+                const userRes = await api.get('/api/lookups/users/me') as any;
+                const userData = userRes.data?.data;
+                const managerStatus = userData?.is_manager || ['CEO', 'ME_QC', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole || '');
+                setIsManager(managerStatus);
+
+                if (!managerStatus) {
+                    Alert.alert("Access Denied", "You do not have permission to manage requests.");
+                    router.back();
+                    return;
+                }
+                fetchPendingRequests();
+            } catch (e) {
+                console.error("Access check failed", e);
+                router.back();
+            }
+        };
+        checkAccess();
     }, [userRole]);
 
     const fetchPendingRequests = async () => {
@@ -101,7 +114,7 @@ export default function ManageLeavesScreen() {
             if (!token) return;
             setAuthToken(token);
 
-            const res = await api.post(`/api/leave/${id}/respond`, { status });
+            const res = await api.post(`/api/leave/${id}/respond`, { action: status === 'APPROVED' ? 'APPROVE' : 'REJECT' });
             const resData = res.data?.data || res.data;
 
             if (resData.status === 'APPROVED' || resData.status === 'REJECTED') {
@@ -137,7 +150,12 @@ export default function ManageLeavesScreen() {
     }
 
     return (
-        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
             <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
                     <Ionicons name="arrow-back" size={24} color={colors.text} />
@@ -215,37 +233,39 @@ export default function ManageLeavesScreen() {
                                 )}
                             </View>
 
-                            <View style={styles.cardFooter}>
-                                <TouchableOpacity
-                                    style={[styles.actionBtn, styles.rejectBtn, { borderColor: colors.error, backgroundColor: colors.card }]}
-                                    onPress={() => handleResponse(req.id, 'REJECTED')}
-                                    disabled={actingId !== null}
-                                >
-                                    {actingId === req.id ? (
-                                        <ActivityIndicator size="small" color={colors.error} />
-                                    ) : (
-                                        <>
-                                            <Ionicons name="close-circle-outline" size={20} color={colors.error} />
-                                            <Text style={[styles.rejectBtnText, { color: colors.error }]}>Reject</Text>
-                                        </>
-                                    )}
-                                </TouchableOpacity>
+                            {userRole !== 'CEO' && (
+                                <View style={styles.cardFooter}>
+                                    <TouchableOpacity
+                                        style={[styles.actionBtn, styles.rejectBtn, { borderColor: colors.error, backgroundColor: colors.card }]}
+                                        onPress={() => handleResponse(req.id, 'REJECTED')}
+                                        disabled={actingId !== null}
+                                    >
+                                        {actingId === req.id ? (
+                                            <ActivityIndicator size="small" color={colors.error} />
+                                        ) : (
+                                            <>
+                                                <Ionicons name="close-circle-outline" size={20} color={colors.error} />
+                                                <Text style={[styles.rejectBtnText, { color: colors.error }]}>Reject</Text>
+                                            </>
+                                        )}
+                                    </TouchableOpacity>
 
-                                <TouchableOpacity
-                                    style={[styles.actionBtn, styles.approveBtn, { backgroundColor: colors.primary, borderColor: colors.primary }]}
-                                    onPress={() => handleResponse(req.id, 'APPROVED')}
-                                    disabled={actingId !== null}
-                                >
-                                    {actingId === req.id ? (
-                                        <ActivityIndicator size="small" color="#fff" />
-                                    ) : (
-                                        <>
-                                            <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
-                                            <Text style={styles.approveBtnText}>Approve</Text>
-                                        </>
-                                    )}
-                                </TouchableOpacity>
-                            </View>
+                                    <TouchableOpacity
+                                        style={[styles.actionBtn, styles.approveBtn, { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                                        onPress={() => handleResponse(req.id, 'APPROVED')}
+                                        disabled={actingId !== null}
+                                    >
+                                        {actingId === req.id ? (
+                                            <ActivityIndicator size="small" color="#fff" />
+                                        ) : (
+                                            <>
+                                                <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
+                                                <Text style={styles.approveBtnText}>Approve</Text>
+                                            </>
+                                        )}
+                                    </TouchableOpacity>
+                                </View>
+                            )}
                         </View>
                     ))
                 ) : (
@@ -271,7 +291,6 @@ const styles = StyleSheet.create({
         backgroundColor: '#fff',
         borderBottomWidth: 1,
         borderBottomColor: '#eee',
-        paddingTop: Platform.OS === 'android' ? 40 : 15,
     },
     backButton: { padding: 4 },
     headerTitle: { fontSize: 18, fontWeight: '700', color: '#1a1a1a' },

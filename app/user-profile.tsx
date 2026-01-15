@@ -1,19 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import { useTheme } from '@/contexts/ThemeContext';
+import { getCurrentUser, setAuthToken } from '@/services/api';
+import { getToken } from '@/services/auth';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
 import {
-    View,
-    Text,
-    StyleSheet,
     ActivityIndicator,
     Alert,
     ScrollView,
-    SafeAreaView,
+    StatusBar,
+    StyleSheet,
+    Text,
     TouchableOpacity,
-    StatusBar
+    View
 } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { setAuthToken, getCurrentUser } from '@/services/api';
-import { getToken } from '@/services/auth';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface UserProfile {
     id: string;
@@ -30,6 +31,7 @@ interface UserProfile {
 
 export default function UserProfileScreen() {
     const router = useRouter();
+    const { colors, actualTheme } = useTheme();
     const [user, setUser] = useState<UserProfile | null>(null);
     const [loading, setLoading] = useState(true);
 
@@ -76,7 +78,12 @@ export default function UserProfileScreen() {
 
     if (loading) {
         return (
-            <SafeAreaView style={styles.centerContainer}>
+            <SafeAreaView style={[styles.centerContainer, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+                <StatusBar
+                    barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                    backgroundColor="transparent"
+                    translucent={true}
+                />
                 <ActivityIndicator size="large" color="#008751" />
                 <Text style={styles.loadingText}>Fetching Profile...</Text>
             </SafeAreaView>
@@ -84,25 +91,29 @@ export default function UserProfileScreen() {
     }
 
     return (
-        <SafeAreaView style={styles.container}>
-            <StatusBar barStyle="dark-content" />
-            <View style={styles.header}>
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
+            <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-                    <Ionicons name="arrow-back" size={24} color="#333" />
+                    <Ionicons name="arrow-back" size={24} color={colors.text} />
                 </TouchableOpacity>
-                <Text style={styles.headerTitle}>User Profile</Text>
+                <Text style={[styles.headerTitle, { color: colors.text }]}>User Profile</Text>
                 <View style={{ width: 40 }} />
             </View>
 
             <ScrollView contentContainerStyle={styles.scrollContent}>
                 {user && (
-                    <View style={styles.profileCard}>
-                        <View style={styles.avatarContainer}>
+                    <View style={[styles.profileCard, { backgroundColor: colors.card }]}>
+                        <View style={[styles.avatarContainer, { borderBottomColor: colors.border }]}>
                             <View style={styles.avatar}>
                                 <Text style={styles.avatarText}>{user.name.charAt(0).toUpperCase()}</Text>
                             </View>
-                            <Text style={styles.userName}>{user.name}</Text>
-                            <Text style={styles.userEmail}>{user.email}</Text>
+                            <Text style={[styles.userName, { color: colors.text }]}>{user.name}</Text>
+                            <Text style={[styles.userEmail, { color: colors.textSecondary }]}>{user.email}</Text>
                         </View>
 
                         <View style={styles.infoSection}>

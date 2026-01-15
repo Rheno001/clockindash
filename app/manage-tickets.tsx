@@ -13,12 +13,14 @@ import {
     Modal,
     Pressable,
     ScrollView,
+    StatusBar,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
     View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 // ===== INTERFACES =====
 interface User {
@@ -431,10 +433,15 @@ export default function TicketManagementScreen() {
     // CEO, ME_QC, DEPARTMENT_HEAD, HOD are management
     const isManagement = userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole);
     // Only CEO/ME_QC are super admins who can resolve disputes
-    const isSuperAdmin = userRole && ['CEO', 'ME_QC'].includes(userRole);
+    const isSuperAdmin = userRole && ['ME_QC'].includes(userRole);
 
     return (
-        <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
             {/* Header */}
             <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <TouchableOpacity onPress={() => router.back()} style={styles.headerBack}>
@@ -823,7 +830,7 @@ export default function TicketManagementScreen() {
             </ScrollView>
 
             {/* Branch Modal */}
-            <Modal visible={showBranchModal} transparent animationType="fade">
+            <Modal visible={showBranchModal} transparent animationType="fade" statusBarTranslucent={true}>
                 <View style={styles.modalOverlay}>
                     <View style={[styles.modalContent, { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }]}>
                         <View style={styles.modalHeader}>
@@ -864,6 +871,7 @@ export default function TicketManagementScreen() {
             <Modal
                 visible={showTicketModal}
                 transparent={true}
+                statusBarTranslucent={true}
                 animationType="fade"
                 onRequestClose={() => setShowTicketModal(false)}
             >
@@ -1047,7 +1055,7 @@ export default function TicketManagementScreen() {
             </Modal>
 
             {/* Response Modal */}
-            <Modal visible={showResponseModal} transparent animationType="slide" onRequestClose={() => setShowResponseModal(false)}>
+            <Modal visible={showResponseModal} transparent statusBarTranslucent={true} animationType="slide" onRequestClose={() => setShowResponseModal(false)}>
                 <View style={styles.modalOverlay}>
                     <View style={[styles.modalContent, { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }]}>
                         <View style={styles.modalHeader}>
@@ -1106,13 +1114,13 @@ export default function TicketManagementScreen() {
                     </View>
                 </View>
             </Modal>
-        </View>
+        </SafeAreaView>
     );
 }
 
 const styles = StyleSheet.create({
     container: { flex: 1 },
-    header: { padding: 50, paddingBottom: 20, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1 },
+    header: { padding: 15, paddingBottom: 20, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1 },
     headerBack: { marginRight: 15 },
     headerTitleContainer: { flex: 1 },
     headerTitle: { fontSize: 24, fontWeight: '800' },

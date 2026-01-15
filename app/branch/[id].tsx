@@ -11,14 +11,15 @@ import {
     Modal,
     Platform,
     RefreshControl,
-    SafeAreaView,
     ScrollView,
+    StatusBar,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
-    View,
+    View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface Employee {
     id: string;
@@ -217,7 +218,12 @@ export default function BranchDetailsScreen() {
 
     if (loading && !refreshing) {
         return (
-            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+                <StatusBar
+                    barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                    backgroundColor="transparent"
+                    translucent={true}
+                />
                 <View style={[styles.header, { backgroundColor: colors.card }]}>
                     <TouchableOpacity style={[styles.backButton, { backgroundColor: colors.background }]} onPress={() => router.back()}>
                         <Ionicons name="arrow-back" size={20} color={colors.text} />
@@ -235,7 +241,12 @@ export default function BranchDetailsScreen() {
 
     if (error || !branch) {
         return (
-            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+                <StatusBar
+                    barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                    backgroundColor="transparent"
+                    translucent={true}
+                />
                 <View style={[styles.header, { backgroundColor: colors.card }]}>
                     <TouchableOpacity style={[styles.backButton, { backgroundColor: colors.background }]} onPress={() => router.back()}>
                         <Ionicons name="arrow-back" size={20} color={colors.text} />
@@ -258,7 +269,12 @@ export default function BranchDetailsScreen() {
     const employeeCount = branch.employees?.total || branch.employees?.count || employeesList.length;
 
     return (
-        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
             {/* Header */}
             <View style={[styles.header, { backgroundColor: colors.card }]}>
                 <TouchableOpacity style={[styles.backButton, { backgroundColor: colors.background }]} onPress={() => router.back()}>
@@ -484,7 +500,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         paddingHorizontal: 20,
         paddingVertical: 15,
-        paddingTop: Platform.OS === 'android' ? 40 : 15,
     },
     backButton: {
         width: 36,

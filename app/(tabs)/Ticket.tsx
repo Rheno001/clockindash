@@ -5,7 +5,8 @@ import { getToken, getUserId, getUserRole } from '@/services/auth';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 function getPriorityColor(priority: string | undefined | null) {
     switch (priority?.toLowerCase()) {
@@ -176,7 +177,12 @@ export default function TicketScreen() {
     }
 
     return (
-        <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
             <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <Text style={[styles.headerTitle, { color: colors.text }]}>
                     {['CEO', 'ME_QC'].includes(userRole || '') ? 'Tickets Issued by Me' : 'My Assigned Tickets'}
@@ -512,7 +518,7 @@ export default function TicketScreen() {
                     </View>
                 </View>
             </Modal>
-        </View>
+        </SafeAreaView>
     );
 }
 
@@ -524,7 +530,7 @@ const styles = StyleSheet.create({
     header: {
         backgroundColor: '#008751',
         padding: 20,
-        paddingTop: 50, // For status bar
+        // Removed hardcoded paddingTop
         borderBottomLeftRadius: 20,
         borderBottomRightRadius: 20,
     },

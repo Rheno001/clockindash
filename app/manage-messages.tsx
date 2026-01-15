@@ -17,12 +17,14 @@ import {
     FlatList,
     KeyboardAvoidingView,
     Platform,
+    StatusBar,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
     View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function MessageManagementScreen() {
     const router = useRouter();
@@ -72,10 +74,8 @@ export default function MessageManagementScreen() {
 
     useEffect(() => {
         // Auto-scroll to bottom only on *initial* load or when user sends message
-        // We avoid auto-scrolling on every poll to not disrupt reading
         if (view === 'chat' && chatMessages.length > 0 && !loading) {
-            // Simple logic: scroll if we have new messages at the bottom
-            // For now, we'll rely on the user scroll or new send action
+            // Simplified logic
         }
     }, [chatMessages, view]);
 
@@ -123,7 +123,7 @@ export default function MessageManagementScreen() {
             const res: any = await getConversationMessages(userId);
             const msgs = res.data?.data || res.data || [];
 
-            // Only update state if different to prevent re-renders/scroll jumps
+            // Only update state if different
             setChatMessages(prev => {
                 const isDifferent = msgs.length !== prev.length || msgs[msgs.length - 1]?.id !== prev[prev.length - 1]?.id;
                 return isDifferent ? msgs : prev;
@@ -169,14 +169,13 @@ export default function MessageManagementScreen() {
                 receiver_id: activeUser.id,
                 content: msgToSend
             });
-            // Refresh real history to confirm and get correct server timestamps
+            // Refresh real history
             const res: any = await getConversationMessages(activeUser.id);
             const msgs = res.data?.data || res.data || [];
             setChatMessages(msgs);
-            fetchInbox(); // Update inbox preview in background
+            fetchInbox();
         } catch (e) {
             Alert.alert("Error", "Message failed to send");
-            // Remove optimistic on failure
             setChatMessages(prev => prev.filter(m => m.id !== tempId));
         } finally {
             setSending(false);
@@ -188,8 +187,6 @@ export default function MessageManagementScreen() {
         setView('new_chat');
     };
 
-    // -- Helpers --
-
     const getAvatarInitials = (name: string) => {
         return name ? name.substring(0, 2).toUpperCase() : '??';
     };
@@ -199,10 +196,7 @@ export default function MessageManagementScreen() {
         u.email?.toLowerCase().includes(searchQuery.toLowerCase())
     );
 
-    // -- Renders --
-
     const renderInboxItem = ({ item }: { item: any }) => {
-        // Identify who the 'other' person is
         const otherUser = item.sender_id === myUserId ? item.receiver : item.sender;
         if (!otherUser) return null;
 
@@ -220,7 +214,6 @@ export default function MessageManagementScreen() {
                         <Text style={[styles.threadTime, { color: colors.textSecondary }]}>
                             {new Date(item.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                         </Text>
-
                     </View>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                         <Text style={[styles.threadPreview, { color: colors.textSecondary }]} numberOfLines={1}>
@@ -238,11 +231,6 @@ export default function MessageManagementScreen() {
     const renderMessageBubble = ({ item }: { item: any }) => {
         const isMe = item.sender_id === myUserId;
         const isCEO = userRole === 'CEO';
-
-        // In CEO audit mode:
-        // - If I sent it, it's on the right (Standard).
-        // - If someone else sent it (Target or Third Party), it's on the left.
-        // - We MUST show the sender's name if I am auditing, to tell who is who.
         const showSenderName = isCEO && !isMe;
 
         return (
@@ -254,7 +242,7 @@ export default function MessageManagementScreen() {
                         </Text>
                     </View>
                 )}
-                <View style={{ maxWidth: '100%' }}>
+                <View style={{ maxWidth: '80%' }}>
                     {showSenderName && (
                         <Text style={{ fontSize: 10, color: colors.textSecondary, marginBottom: 2, marginLeft: 4 }}>
                             {item.sender?.name || 'Unknown'}
@@ -279,12 +267,14 @@ export default function MessageManagementScreen() {
         );
     };
 
-    // -- Main Views --
-
     if (view === 'inbox') {
         return (
-            <View style={[styles.container, { backgroundColor: colors.background }]}>
-                {/* Header */}
+            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+                <StatusBar
+                    barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                    backgroundColor="transparent"
+                    translucent={true}
+                />
                 <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                     <TouchableOpacity onPress={() => router.back()} style={styles.headerBtn}>
                         <Ionicons name="arrow-back" size={24} color={colors.text} />
@@ -295,7 +285,6 @@ export default function MessageManagementScreen() {
                     </TouchableOpacity>
                 </View>
 
-                {/* List */}
                 {loading ? (
                     <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 50 }} />
                 ) : (
@@ -316,20 +305,24 @@ export default function MessageManagementScreen() {
                     />
                 )}
 
-                {/* FAB */}
                 <TouchableOpacity
                     style={[styles.fab, { backgroundColor: colors.primary }]}
                     onPress={startNewChat}
                 >
                     <Ionicons name="create-outline" size={28} color="#fff" />
                 </TouchableOpacity>
-            </View>
+            </SafeAreaView>
         );
     }
 
     if (view === 'new_chat') {
         return (
-            <View style={[styles.container, { backgroundColor: colors.background }]}>
+            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+                <StatusBar
+                    barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                    backgroundColor="transparent"
+                    translucent={true}
+                />
                 <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                     <TouchableOpacity onPress={() => setView('inbox')} style={styles.headerBtn}>
                         <Ionicons name="close" size={24} color={colors.text} />
@@ -376,66 +369,71 @@ export default function MessageManagementScreen() {
                         )}
                     />
                 )}
-            </View>
+            </SafeAreaView>
         );
     }
 
-    // Chat View
     return (
-        <KeyboardAvoidingView
-            style={[styles.container, { backgroundColor: colors.background }]}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
-        >
-            <View style={[styles.chatHeader, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-                <TouchableOpacity onPress={() => setView('inbox')} style={styles.headerBtn}>
-                    <Ionicons name="arrow-back" size={24} color={colors.text} />
-                </TouchableOpacity>
-                <View style={styles.headerInfo}>
-                    <Text style={[styles.headerName, { color: colors.text }]}>{activeUser?.name || 'Chat'}</Text>
-                    {activeUser?.role && <Text style={[styles.headerStatus, { color: colors.textSecondary }]}>{activeUser.role}</Text>}
+        <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
+            <KeyboardAvoidingView
+                style={[styles.container, { backgroundColor: colors.background }]}
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+            >
+                <View style={[styles.chatHeader, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
+                    <TouchableOpacity onPress={() => setView('inbox')} style={styles.headerBtn}>
+                        <Ionicons name="arrow-back" size={24} color={colors.text} />
+                    </TouchableOpacity>
+                    <View style={styles.headerInfo}>
+                        <Text style={[styles.headerName, { color: colors.text }]}>{activeUser?.name || 'Chat'}</Text>
+                        {activeUser?.role && <Text style={[styles.headerStatus, { color: colors.textSecondary }]}>{activeUser.role}</Text>}
+                    </View>
+                    <View style={{ width: 24 }} />
                 </View>
-                {/* Placeholder for header actions */}
-                <View style={{ width: 24 }} />
-            </View>
 
-            {loading ? (
-                <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color={colors.primary} />
+                {loading ? (
+                    <View style={styles.loadingContainer}>
+                        <ActivityIndicator size="large" color={colors.primary} />
+                    </View>
+                ) : (
+                    <FlatList
+                        ref={flatListRef}
+                        data={chatMessages}
+                        keyExtractor={(item) => item.id}
+                        renderItem={renderMessageBubble}
+                        contentContainerStyle={styles.chatList}
+                        onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
+                    />
+                )}
+
+                <View style={[styles.inputContainer, { backgroundColor: colors.card, borderTopColor: colors.border }]}>
+                    <TextInput
+                        style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
+                        placeholder="Type a message..."
+                        placeholderTextColor={colors.textSecondary}
+                        value={messageContent}
+                        onChangeText={setMessageContent}
+                        multiline
+                    />
+                    <TouchableOpacity
+                        style={[styles.sendBtn, { backgroundColor: colors.primary }, (!messageContent.trim()) && { opacity: 0.5 }]}
+                        onPress={handleSend}
+                        disabled={!messageContent.trim() || sending}
+                    >
+                        {sending ? (
+                            <ActivityIndicator color="#fff" size="small" />
+                        ) : (
+                            <Ionicons name="send" size={20} color="#fff" />
+                        )}
+                    </TouchableOpacity>
                 </View>
-            ) : (
-                <FlatList
-                    ref={flatListRef}
-                    data={chatMessages}
-                    keyExtractor={(item) => item.id}
-                    renderItem={renderMessageBubble}
-                    contentContainerStyle={styles.chatList}
-                    onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-                />
-            )}
-
-            <View style={[styles.inputContainer, { backgroundColor: colors.card, borderTopColor: colors.border }]}>
-                <TextInput
-                    style={[styles.input, { backgroundColor: colors.background, color: colors.text, borderColor: colors.border }]}
-                    placeholder="Type a message..."
-                    placeholderTextColor={colors.textSecondary}
-                    value={messageContent}
-                    onChangeText={setMessageContent}
-                    multiline
-                />
-                <TouchableOpacity
-                    style={[styles.sendBtn, { backgroundColor: colors.primary }, (!messageContent.trim()) && { opacity: 0.5 }]}
-                    onPress={handleSend}
-                    disabled={!messageContent.trim() || sending}
-                >
-                    {sending ? (
-                        <ActivityIndicator color="#fff" size="small" />
-                    ) : (
-                        <Ionicons name="send" size={20} color="#fff" />
-                    )}
-                </TouchableOpacity>
-            </View>
-        </KeyboardAvoidingView>
+            </KeyboardAvoidingView>
+        </SafeAreaView>
     );
 }
 
@@ -446,7 +444,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'space-between',
         paddingHorizontal: 16,
-        paddingTop: Platform.OS === 'android' ? 40 : 16,
         paddingBottom: 12,
         borderBottomWidth: 1,
         elevation: 2,
@@ -455,7 +452,6 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         paddingHorizontal: 10,
-        paddingTop: Platform.OS === 'android' ? 40 : 10,
         paddingBottom: 10,
         borderBottomWidth: 1,
         elevation: 2,
@@ -466,22 +462,8 @@ const styles = StyleSheet.create({
     headerName: { fontSize: 16, fontWeight: '700' },
     headerStatus: { fontSize: 12 },
     listContent: { paddingBottom: 100 },
-
-    // Inbox Item
-    threadItem: {
-        flexDirection: 'row',
-        padding: 16,
-        borderBottomWidth: 0.5,
-        alignItems: 'center'
-    },
-    avatar: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginRight: 16,
-    },
+    threadItem: { flexDirection: 'row', padding: 16, borderBottomWidth: 0.5, alignItems: 'center' },
+    avatar: { width: 50, height: 50, borderRadius: 25, justifyContent: 'center', alignItems: 'center', marginRight: 16 },
     avatarText: { color: '#fff', fontSize: 18, fontWeight: '700' },
     threadContent: { flex: 1 },
     threadHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
@@ -489,14 +471,10 @@ const styles = StyleSheet.create({
     threadTime: { fontSize: 12 },
     threadPreview: { fontSize: 14, flex: 1 },
     unreadBadge: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#10b981', marginLeft: 8 },
-
-    // Empty State
     emptyState: { alignItems: 'center', marginTop: 100, padding: 20 },
     emptyText: { fontSize: 16, marginTop: 16, marginBottom: 24 },
     startBtn: { paddingHorizontal: 24, paddingVertical: 12, borderRadius: 24 },
     startBtnText: { color: '#fff', fontWeight: '600' },
-
-    // FAB
     fab: {
         position: 'absolute',
         bottom: 24,
@@ -512,15 +490,11 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.25,
         shadowRadius: 3.84,
     },
-
-    // New Chat Styles
     searchBar: { padding: 16, flexDirection: 'row', alignItems: 'center' },
     searchInput: { flex: 1, fontSize: 16 },
     userItem: { flexDirection: 'row', padding: 16, borderBottomWidth: 0.5, alignItems: 'center' },
     userName: { fontSize: 16, fontWeight: '600' },
     userRole: { fontSize: 13 },
-
-    // Chat Styles
     loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
     chatList: { padding: 16 },
     msgRow: { flexDirection: 'row', marginBottom: 16, maxWidth: '80%' },
@@ -531,28 +505,7 @@ const styles = StyleSheet.create({
     bubble: { padding: 12, borderRadius: 16 },
     msgText: { fontSize: 15, lineHeight: 20 },
     msgTime: { fontSize: 10, marginTop: 4, alignSelf: 'flex-end' },
-
-    inputContainer: {
-        flexDirection: 'row',
-        padding: 12,
-        alignItems: 'flex-end',
-        borderTopWidth: 1,
-    },
-    input: {
-        flex: 1,
-        borderRadius: 20,
-        borderWidth: 1,
-        paddingHorizontal: 16,
-        paddingVertical: 10,
-        maxHeight: 100,
-        marginRight: 10,
-        fontSize: 15,
-    },
-    sendBtn: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
+    inputContainer: { flexDirection: 'row', padding: 12, alignItems: 'flex-end', borderTopWidth: 1 },
+    input: { flex: 1, borderRadius: 20, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 10, maxHeight: 100, marginRight: 10, fontSize: 15 },
+    sendBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
 });

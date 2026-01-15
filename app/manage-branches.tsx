@@ -1,3 +1,4 @@
+import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { getBranchDetails, getBranches, setAuthToken } from '@/services/api';
 import { getToken } from '@/services/auth';
@@ -8,14 +9,14 @@ import {
     ActivityIndicator,
     Alert,
     RefreshControl,
-    SafeAreaView,
     ScrollView,
     StatusBar,
     StyleSheet,
     Text,
     TouchableOpacity,
-    View,
+    View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface Employee {
     id: string;
@@ -44,6 +45,7 @@ interface Branch {
 export default function BranchesScreen() {
     const router = useRouter();
     const { colors, actualTheme } = useTheme();
+    const { userRole } = useAuth();
     const [branches, setBranches] = useState<Branch[]>([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -184,8 +186,12 @@ export default function BranchesScreen() {
 
     if (loading && !refreshing) {
         return (
-            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-                <StatusBar barStyle={actualTheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={colors.card} />
+            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+                <StatusBar
+                    barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                    backgroundColor="transparent"
+                    translucent={true}
+                />
                 <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                     <TouchableOpacity style={styles.headerBack} onPress={() => router.back()}>
                         <Ionicons name="arrow-back" size={24} color={colors.text} />
@@ -202,8 +208,12 @@ export default function BranchesScreen() {
 
     if (error && branches.length === 0) {
         return (
-            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-                <StatusBar barStyle={actualTheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={colors.card} />
+            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+                <StatusBar
+                    barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                    backgroundColor="transparent"
+                    translucent={true}
+                />
                 <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                     <TouchableOpacity style={styles.headerBack} onPress={() => router.back()}>
                         <Ionicons name="arrow-back" size={24} color={colors.text} />
@@ -222,8 +232,12 @@ export default function BranchesScreen() {
     }
 
     return (
-        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-            <StatusBar barStyle={actualTheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={colors.card} />
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
 
             <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <TouchableOpacity style={styles.headerBack} onPress={() => router.back()}>
@@ -231,14 +245,16 @@ export default function BranchesScreen() {
                     <Text style={[styles.headerTitle, { color: colors.text }]}>All Branches</Text>
                 </TouchableOpacity>
                 <View style={styles.headerActions}>
-                    <TouchableOpacity 
-                        style={styles.createButton}
-                        onPress={() => router.push('/create-branch')}
-                        activeOpacity={0.8}
-                    >
-                        <Ionicons name="add-circle" size={22} color="#fff" style={{ marginRight: 6 }} />
-                        <Text style={styles.createButtonText}>Create Branch</Text>
-                    </TouchableOpacity>
+                    {userRole !== 'CEO' && (
+                        <TouchableOpacity
+                            style={styles.createButton}
+                            onPress={() => router.push('/create-branch')}
+                            activeOpacity={0.8}
+                        >
+                            {/* <Ionicons name="add-circle" size={22} color="#fff" style={{ marginRight: 6 }} />
+                            <Text style={styles.createButtonText}>Create Branch</Text> */}
+                        </TouchableOpacity>
+                    )}
                     <TouchableOpacity onPress={handleRefresh} style={styles.refreshButton}>
                         <Ionicons name="refresh" size={24} color={colors.text} />
                     </TouchableOpacity>
@@ -272,14 +288,16 @@ export default function BranchesScreen() {
                 <View style={styles.branchesSection}>
                     <View style={styles.sectionHeaderRow}>
                         <Text style={[styles.sectionTitle, { color: colors.text }]}>Branches</Text>
-                        <TouchableOpacity 
-                            style={[styles.createButtonInline, { backgroundColor: colors.primary }]}
-                            onPress={() => router.push('/create-branch')}
-                            activeOpacity={0.8}
-                        >
-                            <Ionicons name="add-circle" size={18} color="#fff" style={{ marginRight: 4 }} />
-                            <Text style={styles.createButtonInlineText}>New Branch</Text>
-                        </TouchableOpacity>
+                        {userRole !== 'CEO' && (
+                            <TouchableOpacity
+                                style={[styles.createButtonInline, { backgroundColor: colors.primary }]}
+                                onPress={() => router.push('/create-branch')}
+                                activeOpacity={0.8}
+                            >
+                                <Ionicons name="add-circle" size={18} color="#fff" style={{ marginRight: 4 }} />
+                                <Text style={styles.createButtonInlineText}>New Branch</Text>
+                            </TouchableOpacity>
+                        )}
                     </View>
 
                     {branches.length === 0 ? (
@@ -289,8 +307,8 @@ export default function BranchesScreen() {
                             <Text style={[styles.emptyStateSubtext, { color: colors.textSecondary }]}>
                                 There are no branches registered in the system yet.
                             </Text>
-                            <TouchableOpacity 
-                                style={[styles.emptyStateButton, { backgroundColor: colors.primary }]} 
+                            <TouchableOpacity
+                                style={[styles.emptyStateButton, { backgroundColor: colors.primary }]}
                                 onPress={() => router.push('/create-branch')}
                             >
                                 <Ionicons name="add" size={20} color="#fff" style={{ marginRight: 8 }} />
@@ -419,7 +437,6 @@ const styles = StyleSheet.create({
         backgroundColor: '#fff',
         borderBottomWidth: 1,
         borderBottomColor: '#eee',
-        marginTop: 20,
     },
     headerBack: {
         flexDirection: 'row',

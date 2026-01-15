@@ -1,8 +1,10 @@
+import { useTheme } from '@/contexts/ThemeContext';
 import { getToken, initAuthFromStore } from '@/services/auth';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface User {
     id: string;
@@ -20,6 +22,7 @@ export default function DepartmentDetailScreen() {
     const params = useLocalSearchParams();
     const departmentName = params.name as string;
     const departmentId = params.id as string;
+    const { colors, actualTheme } = useTheme();
 
     const [users, setUsers] = useState<User[]>([]);
     const [loading, setLoading] = useState(false);
@@ -93,15 +96,20 @@ export default function DepartmentDetailScreen() {
     };
 
     return (
-        <View style={styles.container}>
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
             {/* Header */}
-            <View style={styles.header}>
+            <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-                    <Ionicons name="arrow-back" size={24} color="#333" />
+                    <Ionicons name="arrow-back" size={24} color={colors.text} />
                 </TouchableOpacity>
                 <View style={styles.headerTextContainer}>
-                    <Text style={styles.headerTitle}>{departmentName}</Text>
-                    <Text style={styles.headerSubtitle}>Department Details</Text>
+                    <Text style={[styles.headerTitle, { color: colors.text }]}>{departmentName}</Text>
+                    <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>Department Members</Text>
                 </View>
             </View>
 
@@ -163,7 +171,7 @@ export default function DepartmentDetailScreen() {
                     )}
                 </View>
             </ScrollView>
-        </View>
+        </SafeAreaView>
     );
 }
 
@@ -176,9 +184,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         padding: 20,
-        backgroundColor: '#fff',
         borderBottomWidth: 1,
-        borderBottomColor: '#eee',
     },
     backButton: {
         marginRight: 15,

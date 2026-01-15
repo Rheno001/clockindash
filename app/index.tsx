@@ -4,12 +4,12 @@ import React, { useEffect } from "react";
 import {
     ActivityIndicator,
     Image,
-    SafeAreaView,
     StatusBar,
     StyleSheet,
     Text,
-    View,
+    View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 const SplashScreen = () => {
     const router = useRouter();
@@ -25,8 +25,8 @@ const SplashScreen = () => {
     }, []);
 
     return (
-        <SafeAreaView style={styles.container}>
-            <StatusBar barStyle="light-content" backgroundColor="#008751" />
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent={true} />
 
             <View style={styles.content}>
                 <View style={styles.logoBox}>

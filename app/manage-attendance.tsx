@@ -5,18 +5,19 @@ import { getToken } from '@/services/auth';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
+
 import {
     ActivityIndicator,
     Alert,
-    Platform,
     RefreshControl,
-    SafeAreaView,
     ScrollView,
+    StatusBar,
     StyleSheet,
     Text,
     TouchableOpacity,
-    View,
+    View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface SummaryStats {
     totalEmployees?: number;
@@ -63,7 +64,7 @@ interface UserMetric {
 export default function ManageAttendanceScreen() {
     const router = useRouter();
     const { userRole } = useAuth();
-    const { colors } = useTheme();
+    const { colors, actualTheme } = useTheme();
 
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -174,7 +175,12 @@ export default function ManageAttendanceScreen() {
     );
 
     return (
-        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
             <View style={[styles.header, { backgroundColor: colors.card }]}>
                 <TouchableOpacity onPress={() => router.back()} style={[styles.backButton, { backgroundColor: colors.background }]}>
                     <Ionicons name="arrow-back" size={20} color={colors.text} />
@@ -399,7 +405,6 @@ const styles = StyleSheet.create({
         paddingHorizontal: 20,
         paddingVertical: 15,
         borderBottomWidth: 1,
-        paddingTop: Platform.OS === 'android' ? 40 : 15,
     },
     headerTitle: {
         fontSize: 18,

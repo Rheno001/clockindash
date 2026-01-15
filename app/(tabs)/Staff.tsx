@@ -9,7 +9,6 @@ import {
     ActivityIndicator,
     FlatList,
     Image,
-    SafeAreaView,
     StatusBar,
     StyleSheet,
     Text,
@@ -17,6 +16,7 @@ import {
     TouchableOpacity,
     View
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 interface User {
     _id: string;
@@ -66,14 +66,9 @@ export default function StaffScreen() {
 
     const fetchUsers = async () => {
         setLoading(true);
-        // Token provided for fetching staff list (READ_TOK)
-        const STAFF_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjJkNzhiODYwLTllYjctNDMzNi1hMjMxLWYxNTBkMzdkMWNiNCIsImlhdCI6MTc2NzgxNjUwOSwiZXhwIjoxNzcwNDA4NTA5fQ.5lFTTFmJwUEM2fKe4fviYPeqHZza9lASUhkM9PW847k";
-        // Fallback or Write Token (FILL_TOK)
-        const FILL_TOK = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjJkNzhiODYwLTllYjctNDMzNi1hMjMxLWYxNTBkMzdkMWNiNCIsImlhdCI6MTc2NzgxNjUwOSwiZXhwIjoxNzcwNDA4NTA5fQ.5lFTTFmJwUEM2fKe4fviYPeqHZza9lASUhkM9PW847k";
-
         try {
             const sessionToken = await getToken();
-            const tokensToTry = [STAFF_TOKEN, FILL_TOK, sessionToken].filter(Boolean) as string[];
+            const tokensToTry = [ sessionToken].filter(Boolean) as string[];
 
             let allStaff: User[] = [];
             let success = false;
@@ -165,7 +160,9 @@ export default function StaffScreen() {
                                             });
                                         }
                                     });
-                                } catch (e) { }
+                                } catch (e:any) { 
+                                    console.log(`Failed to fetch branch ${bId} employees: ${e.message}`);
+                                }
                             }
                             if (discovered.length > 0) {
                                 allStaff = discovered;
@@ -262,8 +259,12 @@ export default function StaffScreen() {
     );
 
     return (
-        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-            <StatusBar barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"} backgroundColor={colors.background} />
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
 
             <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <Text style={[styles.headerTitle, { color: colors.text }]}>Staff Directory ({filteredUsers.length})</Text>

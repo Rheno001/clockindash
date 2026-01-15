@@ -24,6 +24,7 @@ export interface CustomAlertProps {
     type?: AlertType;
     buttons?: AlertButton[];
     onClose: () => void;
+    onConfirm?: () => void;
 }
 
 const CustomAlert: React.FC<CustomAlertProps> = ({
@@ -31,11 +32,30 @@ const CustomAlert: React.FC<CustomAlertProps> = ({
     title,
     message,
     type = "info",
-    buttons = [{ text: "OK", style: "default" }],
+    buttons,
     onClose,
+    onConfirm,
 }) => {
     const { actualTheme, colors } = useTheme();
     const isDark = actualTheme === "dark";
+
+    // Logic for buttons
+    const finalButtons: AlertButton[] = buttons || [
+        {
+            text: type === "confirm" ? "Confirm" : "OK",
+            style: "default",
+            onPress: onConfirm
+        }
+    ];
+
+    // If type is confirm and only one button is provided (default), add a cancel button
+    if (type === "confirm" && finalButtons.length === 1) {
+        finalButtons.unshift({
+            text: "Cancel",
+            style: "cancel",
+            onPress: onClose
+        });
+    }
 
     const getIconConfig = () => {
         switch (type) {
@@ -142,10 +162,10 @@ const CustomAlert: React.FC<CustomAlertProps> = ({
                     <View
                         style={[
                             styles.buttonContainer,
-                            buttons.length > 2 && styles.buttonContainerVertical,
+                            finalButtons.length > 2 && styles.buttonContainerVertical,
                         ]}
                     >
-                        {buttons.map((button, index) => {
+                        {finalButtons.map((button, index) => {
                             const btnStyle = getButtonStyle(button.style);
                             const isCancel = button.style === "cancel";
                             return (
@@ -153,7 +173,7 @@ const CustomAlert: React.FC<CustomAlertProps> = ({
                                     key={index}
                                     style={[
                                         styles.button,
-                                        buttons.length <= 2 && styles.buttonHorizontal,
+                                        finalButtons.length <= 2 && styles.buttonHorizontal,
                                         {
                                             backgroundColor: btnStyle.backgroundColor,
                                             borderWidth: isCancel ? 1 : 0,

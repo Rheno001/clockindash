@@ -155,11 +155,11 @@ export const markMessageAsRead = (id: string) => api.patch(`/api/messages/${id}/
 export const createLeaveRequest = (payload: { type: string; reason: string; start_date: string; end_date: string }) =>
   api.post("/api/leave", payload);
 
-export const getMyLeaveRequests = () => api.get("/api/attendance/leave");
+export const getMyLeaveRequests = (params?: { page?: number; limit?: number }) => api.get("/api/leave", { params });
 
 export const getPendingLeaveRequests = () => api.get("/api/leave/pending");
 
-export const respondToLeaveRequest = (requestId: string, payload: { status: 'APPROVED' | 'REJECTED'; comment?: string }) =>
+export const respondToLeaveRequest = (requestId: string, payload: { action: 'APPROVE' | 'REJECT'; comment?: string }) =>
   api.post(`/api/leave/${requestId}/respond`, payload);
 
 export default api;

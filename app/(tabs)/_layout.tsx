@@ -3,7 +3,6 @@ import React from 'react';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Colors } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
@@ -11,16 +10,21 @@ export default function TabLayout() {
   const colorScheme = useColorScheme();
   const { userRole } = useAuth();
 
-  // Check if user has admin privileges
-  const isAdmin = userRole && ['CEO', 'ME_QC', 'ADMIN'].includes(userRole);
-  const isGeneralStaff = userRole === 'GENERAL_STAFF';
+  // Check if user has admin privileges for actions
+  const canPerformActions = userRole && ['ME_QC', 'ADMIN'].includes(userRole);
+  const canViewStaff = userRole && ['CEO', 'ME_QC', 'ADMIN'].includes(userRole);
+  const isCeo = userRole === 'CEO';
 
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: Colors[colorScheme ?? 'light'].tint,
+        tabBarActiveTintColor: '#808080', // Grey when selected
+        tabBarInactiveTintColor: '#000000', // Black when inactive
         headerShown: false,
         tabBarButton: HapticTab,
+        tabBarStyle: {
+          backgroundColor: '#ffffff', // Ensure background is white so black icons show
+        }
       }}>
       <Tabs.Screen
         name="index"
@@ -35,22 +39,23 @@ export default function TabLayout() {
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
         }}
       />
-      {/* Staff tab - Only visible to admins */}
+      {/* Staff tab - Visible to CEO and admins */}
       <Tabs.Screen
         name="Staff"
         options={{
           title: 'Staff',
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="person.3.fill" color={color} />,
-          // Hide this tab for GENERAL_STAFF users
-          href: isAdmin ? undefined : null,
+          // Hide this tab for GENERAL_STAFF and other non-viewers
+          href: canViewStaff ? undefined : null,
         }}
       />
-      {/* Attendance tab - Visible to all users */}
+      {/* Attendance tab - Hidden for CEO */}
       <Tabs.Screen
         name="Attendance"
         options={{
           title: 'Attendance',
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="clock.fill" color={color} />,
+          href: isCeo ? null : undefined, // CEO can't have attendance
         }}
       />
       {/* Account tab - Hidden, accessible from drawer */}
@@ -65,8 +70,8 @@ export default function TabLayout() {
         options={{
           title: 'Onboard staff',
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="person.badge.plus.fill" color={color} />,
-          // Hide this tab for GENERAL_STAFF users
-          href: isAdmin ? undefined : null,
+          // Hide this tab for CEO and GENERAL_STAFF users as they shouldn't onboarding
+          href: canPerformActions ? undefined : null,
         }}
       />
       <Tabs.Screen

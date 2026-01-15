@@ -8,7 +8,6 @@ import React, { useEffect, useState } from "react";
 import {
     ActivityIndicator,
     RefreshControl,
-    SafeAreaView,
     ScrollView,
     StatusBar,
     StyleSheet,
@@ -16,6 +15,7 @@ import {
     TouchableOpacity,
     View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 interface AttendanceMetrics {
     summary: {
@@ -60,8 +60,12 @@ export default function AttendanceScreen() {
     const [selectedPeriod, setSelectedPeriod] = useState<'30' | '7' | '90'>('30');
 
     useEffect(() => {
+        if (userRole === 'CEO') {
+            router.replace('/Dashboard');
+            return;
+        }
         loadMetrics();
-    }, [selectedPeriod]);
+    }, [selectedPeriod, userRole]);
 
     const loadMetrics = async () => {
         try {
@@ -74,7 +78,7 @@ export default function AttendanceScreen() {
 
             const response = await getMyAttendanceMetrics({ period: selectedPeriod }) as any;
             const data = response?.data?.data || response?.data;
-            
+
             if (data) {
                 setMetrics(data);
             }
@@ -93,9 +97,9 @@ export default function AttendanceScreen() {
 
     const formatDate = (dateString: string) => {
         const date = new Date(dateString);
-        return date.toLocaleDateString('en-US', { 
-            weekday: 'short', 
-            month: 'short', 
+        return date.toLocaleDateString('en-US', {
+            weekday: 'short',
+            month: 'short',
             day: 'numeric',
             year: 'numeric'
         });
@@ -103,8 +107,8 @@ export default function AttendanceScreen() {
 
     const formatTime = (dateString: string) => {
         const date = new Date(dateString);
-        return date.toLocaleTimeString('en-US', { 
-            hour: '2-digit', 
+        return date.toLocaleTimeString('en-US', {
+            hour: '2-digit',
             minute: '2-digit',
             hour12: true
         });
@@ -112,7 +116,7 @@ export default function AttendanceScreen() {
 
     const getStatusColor = (status: string) => {
         switch (status?.toUpperCase()) {
-            case 'PRESENT':
+            case 'EARLY':
             case 'ON_TIME':
                 return '#10b981';
             case 'LATE':
@@ -128,7 +132,7 @@ export default function AttendanceScreen() {
 
     const getStatusIcon = (status: string) => {
         switch (status?.toUpperCase()) {
-            case 'PRESENT':
+            case 'EARLY':
             case 'ON_TIME':
                 return 'checkmark-circle';
             case 'LATE':
@@ -158,9 +162,13 @@ export default function AttendanceScreen() {
     }
 
     return (
-        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-            <StatusBar barStyle={actualTheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={colors.background} />
-            
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar
+                barStyle={actualTheme === 'dark' ? "light-content" : "dark-content"}
+                backgroundColor="transparent"
+                translucent={true}
+            />
+
             <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                 <Text style={[styles.headerTitle, { color: colors.text }]}>My Attendance</Text>
                 <View style={styles.periodSelector}>
@@ -230,7 +238,7 @@ export default function AttendanceScreen() {
                                 <View style={styles.statusRow}>
                                     <View style={styles.statusItem}>
                                         <View style={[styles.statusIndicator, { backgroundColor: '#10b981' }]} />
-                                        <Text style={[styles.statusLabel, { color: colors.text }]}>Present</Text>
+                                        <Text style={[styles.statusLabel, { color: colors.text }]}>Early</Text>
                                         <Text style={[styles.statusValue, { color: colors.text }]}>{metrics.summary.presentDays}</Text>
                                     </View>
                                     <View style={styles.statusItem}>
@@ -287,10 +295,10 @@ export default function AttendanceScreen() {
                                             <View style={styles.recordDate}>
                                                 <Text style={[styles.recordDateText, { color: colors.text }]}>{formatDate(record.date)}</Text>
                                                 <View style={[styles.statusBadge, { backgroundColor: getStatusColor(record.status) + '20' }]}>
-                                                    <Ionicons 
-                                                        name={getStatusIcon(record.status) as any} 
-                                                        size={14} 
-                                                        color={getStatusColor(record.status)} 
+                                                    <Ionicons
+                                                        name={getStatusIcon(record.status) as any}
+                                                        size={14}
+                                                        color={getStatusColor(record.status)}
                                                     />
                                                     <Text style={[styles.statusBadgeText, { color: getStatusColor(record.status) }]}>
                                                         {record.status}
@@ -317,21 +325,21 @@ export default function AttendanceScreen() {
                                                 <View style={styles.recordDetailItem}>
                                                     <Ionicons name="time-outline" size={16} color={colors.textSecondary} />
                                                     <Text style={[styles.recordDetailText, { color: colors.text }]}>
-                                                        {typeof record.hoursWorked === 'number' 
-                                                            ? record.hoursWorked.toFixed(2) 
+                                                        {typeof record.hoursWorked === 'number'
+                                                            ? record.hoursWorked.toFixed(2)
                                                             : record.hoursWorked}h
                                                     </Text>
                                                 </View>
                                             )}
                                         </View>
-                                        {record.branch && (
+                                        {/* {record.branch && (
                                             <View style={styles.recordBranch}>
                                                 <Ionicons name="location-outline" size={14} color={colors.textSecondary} />
                                                 <Text style={[styles.recordBranchText, { color: colors.textSecondary }]}>
                                                     {record.branch.name}
                                                 </Text>
                                             </View>
-                                        )}
+                                        )} */}
                                     </View>
                                 ))}
                             </View>
