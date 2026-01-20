@@ -26,14 +26,14 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 
 // Role options
-const ROLES = ['GENERAL_STAFF', 'DEPARTMENT_HEAD', 'ADMIN', 'ME_QC', 'CEO'];
+const ROLES = ['GENERAL_STAFF', 'CORPER', 'ADMIN', 'ME_QC', 'CEO'];
 
 const formatRoleLabel = (role: string) => {
   switch (role) {
     case 'GENERAL_STAFF':
       return 'GENERAL STAFF';
-    case 'DEPARTMENT_HEAD':
-      return 'DEPARTMENT HEAD';
+    case 'CORPER':
+      return 'CORPER';
     case 'ME_QC':
       return 'ME&QC';
     default:
@@ -326,10 +326,16 @@ const RegistrationScreen = () => {
       />
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{ flex: 1 }}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
       >
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          bounces={true}
+        >
           {/* Header Section */}
           <View style={styles.header}>
             <View style={styles.logoContainer}>
@@ -639,6 +645,7 @@ const styles = StyleSheet.create({
   },
   header: {
     backgroundColor: "#008751",
+    paddingTop: Platform.OS === 'ios' ? 20 : 10,
     paddingBottom: 50,
     alignItems: "center",
     borderBottomLeftRadius: 40,

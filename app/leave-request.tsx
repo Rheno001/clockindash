@@ -340,7 +340,10 @@ export default function LeaveManagementScreen() {
                                     setValue={setType}
                                     setItems={setTypeItems}
                                     theme={actualTheme === 'dark' ? 'DARK' : 'LIGHT'}
-                                    listMode="MODAL"
+                                    listMode="SCROLLVIEW"
+                                    scrollViewProps={{
+                                        nestedScrollEnabled: true,
+                                    }}
                                     style={{
                                         backgroundColor: colors.background,
                                         borderColor: colors.border,

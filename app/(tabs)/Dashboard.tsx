@@ -1,7 +1,7 @@
 import CustomAlert, { AlertButton, AlertType } from "@/components/CustomAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { clockIn, clockOut, getAttendanceStatus, getBranchLocations, getCurrentUser, getMyAttendanceMetrics, getStaffAttendance, setAuthToken, getImageUrl } from "@/services/api";
+import { clockIn, clockOut, getAttendanceStatus, getBranchLocations, getCurrentUser, getImageUrl, getMyAttendanceMetrics, getStaffAttendance, setAuthToken } from "@/services/api";
 import { getToken, getUserId } from "@/services/auth";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -30,8 +30,9 @@ import Svg, { Defs, LinearGradient, Polygon, Stop } from 'react-native-svg';
 // Constants for branch caching
 const BRANCH_CACHE_KEY = "@urni_branch_locations";
 const BRANCH_CACHE_TIMESTAMP_KEY = "@urni_branch_cache_timestamp";
-const BRANCH_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours in milliseconds
 
+const BRANCH_CACHE_MAX_AGE_MS = 60 * 1000; // 1 minute in milliseconds
+// const BRANCH_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000; 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 
@@ -146,6 +147,7 @@ export default function DashboardScreen() {
     };
 
     const isAdmin = userRole && ['CEO', 'ME_QC', 'ADMIN'].includes(userRole);
+    const isSuperAdmin = userRole && ['CEO'].includes(userRole);
 
     // ============ BRANCH CACHING FUNCTIONS ============
 
@@ -330,7 +332,7 @@ export default function DashboardScreen() {
             await loadBranches();
 
             // 3. Load Personal Metrics (Only for CEO/ME_QC/ADMIN - not for GENERAL_STAFF or DEPARTMENT_HEAD)
-            if (isAdmin) {
+            if (isSuperAdmin) {
                 try {
                     const metricsRes = await getMyAttendanceMetrics({ period: '30' }) as any;
                     const metricsData = metricsRes?.data?.data?.summary;
@@ -438,48 +440,55 @@ export default function DashboardScreen() {
                 return null;
             }
 
-            // 3. Get position with aggressive fallbacks
+            // 3. Get CURRENT position only (no cached/last known position)
+            // getCurrentPositionAsync always fetches fresh GPS data from device
             let location = null;
 
-            // Try fetching with timeout to prevent hanging
-            const fetchWithTimeout = async (options: Location.LocationOptions) => {
+            // Try fetching with longer timeout to allow GPS to acquire signal
+            const fetchWithTimeout = async (options: Location.LocationOptions, timeoutMs: number = 15000) => {
                 return await Promise.race([
                     Location.getCurrentPositionAsync(options),
-                    new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout fetching location")), 8000))
+                    new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout fetching location")), timeoutMs))
                 ]) as Location.LocationObject;
             };
 
             try {
-                console.log("[Location] Strategy 1: High Accuracy...");
+                console.log("[Location] Strategy 1: High Accuracy (15s timeout)...");
                 location = await fetchWithTimeout({
                     accuracy: Location.Accuracy.High,
-                });
+                    timeInterval: 0, // Force immediate fresh reading
+                }, 15000);
                 console.log("[Location] Strategy 1 Success");
             } catch (highErr: any) {
                 console.warn("[Location] Strategy 1 failed:", highErr?.message || highErr);
                 try {
-                    console.log("[Location] Strategy 2: Balanced Accuracy...");
+                    console.log("[Location] Strategy 2: Balanced Accuracy (15s timeout)...");
                     location = await fetchWithTimeout({
                         accuracy: Location.Accuracy.Balanced,
-                    });
+                        timeInterval: 0, // Force immediate fresh reading
+                    }, 15000);
                     console.log("[Location] Strategy 2 Success");
                 } catch (balancedErr: any) {
                     console.warn("[Location] Strategy 2 failed:", balancedErr?.message || balancedErr);
-                    console.log("[Location] Strategy 3: Last Known Position...");
-                    location = await Location.getLastKnownPositionAsync({});
-                    if (location) {
+                    try {
+                        console.log("[Location] Strategy 3: Low Accuracy - Current Position Only (20s timeout)...");
+                        location = await fetchWithTimeout({
+                            accuracy: Location.Accuracy.Low,
+                            timeInterval: 0, // Force immediate fresh reading
+                        }, 20000);
                         console.log("[Location] Strategy 3 Success");
-                    } else {
-                        console.warn("[Location] Strategy 3 returned null");
+                    } catch (lowErr: any) {
+                        console.error("[Location] All strategies failed:", lowErr?.message || lowErr);
+                        throw new Error("Unable to get current GPS location. Please ensure GPS is enabled and you have a clear view of the sky.");
                     }
                 }
             }
 
             if (!location) {
-                throw new Error("Device could not determine location. Please move to a clearer area.");
+                throw new Error("Device could not determine current location. Please check your GPS settings.");
             }
 
-            console.log("[Location] Final Coordinates:", location.coords.latitude, location.coords.longitude);
+            console.log("[Location] Final Coordinates:", location.coords.latitude.toFixed(5), location.coords.longitude.toFixed(5));
             return location;
         } catch (error: any) {
             console.error("[Location] Critical Error:", error);
@@ -539,7 +548,7 @@ export default function DashboardScreen() {
                 return;
             }
 
-            console.log(`[Location Check] User coordinates: ${location.coords.latitude}, ${location.coords.longitude}`);
+            console.log(`[Location Check] User coordinates: ${location.coords.latitude.toFixed(5)}, ${location.coords.longitude.toFixed(5)}`);
             console.log(`[Location Check] Checking against ${allBranches.length} branches...`);
 
             // Check against ALL branches
@@ -565,10 +574,10 @@ export default function DashboardScreen() {
                     branchLong
                 );
 
-                // Use the radius from the backend, but ensure it's at least 100 meters
-                // to account for GPS inaccuracies, especially indoors.
-                const backendRadius = typeof branch.radius_meters === 'number' ? branch.radius_meters : 100;
-                const allowedRadius = Math.max(backendRadius, 100);
+                // Use the radius from the backend, but ensure it's at least 200 meters
+                // to account for GPS inaccuracies, especially indoors and GPS drift.
+                const backendRadius = typeof branch.radius_meters === 'number' ? branch.radius_meters : 200;
+                const allowedRadius = Math.max(backendRadius, 200);
 
                 console.log(`[Location Check] Branch: ${branch.name}, Distance: ${Math.round(distance)}m, Allowed: ${allowedRadius}m`);
 
@@ -648,9 +657,9 @@ export default function DashboardScreen() {
                         parseFloat(branch.gps_long)
                     );
 
-                    // Ensure a minimum radius of 100m to account for GPS drift
-                    const backendRadius = typeof branch.radius_meters === 'number' ? branch.radius_meters : 100;
-                    const allowedRadius = Math.max(backendRadius, 100);
+                    // Ensure a minimum radius of 200m to account for GPS drift
+                    const backendRadius = typeof branch.radius_meters === 'number' ? branch.radius_meters : 200;
+                    const allowedRadius = Math.max(backendRadius, 200);
 
                     if (distance <= allowedRadius && distance < minDistance) {
                         minDistance = distance;
@@ -1015,8 +1024,8 @@ export default function DashboardScreen() {
                 refreshControl={undefined} // Add refresh control if needed
             >
 
-                {/* Attendance Section - For Staff and Department Heads */}
-                {userRole && ['GENERAL_STAFF', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole) && (
+                {/* Attendance Section - For Staff and Department Heads (CEO exempted) */}
+                {userRole && ['GENERAL_STAFF', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD', 'ME_QC'].includes(userRole) && (
                     <View style={styles.sectionContainer}>
                         <View style={styles.attendanceHeaderRow}>
                             <View>
