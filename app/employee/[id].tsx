@@ -1,9 +1,10 @@
+import AuthenticatedImage from '@/components/AuthenticatedImage';
 import { useTheme } from '@/contexts/ThemeContext';
 import { api, getImageUrl } from '@/services/api';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function EmployeeDetailsScreen() {
@@ -110,7 +111,7 @@ export default function EmployeeDetailsScreen() {
                 <View style={[styles.card, { backgroundColor: colors.card, shadowColor: colors.border }]}>
                     <View style={styles.avatarContainer}>
                         {employee.profile_pic_url || employee.url ? (
-                            <Image source={{ uri: getImageUrl(employee.profile_pic_url || employee.url) as string }} style={styles.avatarImage} />
+                            <AuthenticatedImage uri={getImageUrl(employee.profile_pic_url || employee.url)} style={styles.avatarImage} />
                         ) : (
                             <View style={[styles.avatarPlaceholder, { backgroundColor: actualTheme === 'dark' ? colors.primary + '20' : '#e6f4ea' }]}>
                                 <Text style={[styles.avatarText, { color: colors.primary }]}>

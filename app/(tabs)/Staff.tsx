@@ -1,3 +1,4 @@
+import AuthenticatedImage from "@/components/AuthenticatedImage";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { api, getAllUsers, getImageUrl, setAuthToken } from "@/services/api";
@@ -8,7 +9,6 @@ import React, { useEffect, useState } from "react";
 import {
     ActivityIndicator,
     FlatList,
-    Image,
     StatusBar,
     StyleSheet,
     Text,
@@ -242,7 +242,7 @@ export default function StaffScreen() {
         >
             <View style={styles.avatarContainer}>
                 {item.profile_pic_url || item.url ? (
-                    <Image source={{ uri: getImageUrl(item.profile_pic_url || item.url) as string }} style={styles.avatar} />
+                    <AuthenticatedImage uri={getImageUrl(item.profile_pic_url || item.url)} style={styles.avatar} />
                 ) : (
                     <View style={[styles.avatarPlaceholder, { backgroundColor: colors.primary + '15' }]}>
                         <Text style={[styles.avatarText, { color: colors.primary }]}>

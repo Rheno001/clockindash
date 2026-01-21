@@ -55,8 +55,8 @@ export default function LoginScreen() {
         }
       }
 
-      // Get user details
-      const user = data?.data?.user || {};
+      // Get user details - support both data.data.user and direct data.data structures
+      const user = data?.data?.user || data?.data || data || {};
       const userName = user.name || "User";
       const userRole = user.role;
       const userId = user.id || user._id;

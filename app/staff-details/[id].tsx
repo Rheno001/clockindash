@@ -1,3 +1,4 @@
+import AuthenticatedImage from '@/components/AuthenticatedImage';
 import CustomAlert, { AlertButton, AlertType } from '@/components/CustomAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -9,7 +10,6 @@ import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Dimensions,
-    Image,
     RefreshControl,
     ScrollView,
     StatusBar,
@@ -482,7 +482,7 @@ export default function StaffDetailsScreen() {
                 <View style={[styles.profileHeader, { backgroundColor: colors.card }]}>
                     <View style={styles.avatarWrapper}>
                         {user.profile_pic_url || user.url ? (
-                            <Image source={{ uri: getImageUrl(user.profile_pic_url || user.url) as string }} style={styles.avatarImage} />
+                            <AuthenticatedImage uri={getImageUrl(user.profile_pic_url || user.url)} style={styles.avatarImage} />
                         ) : (
                             <View style={[styles.avatarPlaceholder, { backgroundColor: colors.primary }]}>
                                 <Text style={styles.avatarText}>{user.name.charAt(0).toUpperCase()}</Text>

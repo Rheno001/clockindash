@@ -14,22 +14,25 @@ console.log('Target BASE_URL:', BASE_URL);
  * Helper to ensure image URLs are absolute and use the correct base URL
  */
 export const getImageUrl = (url?: string | null) => {
-  if (!url) return null;
+  if (!url || typeof url !== 'string') return null;
+
+  const trimmedUrl = url.trim();
+  if (!trimmedUrl) return null;
 
   // If it's already a full http URL, return it
-  if (url.startsWith('http')) {
-    return url;
+  if (trimmedUrl.startsWith('http')) {
+    return trimmedUrl;
   }
 
   // Ensure we don't have leading slashes that cause issues with template literals
-  const cleanPath = url.startsWith('/') ? url.slice(1) : url;
+  const cleanPath = trimmedUrl.startsWith('/') ? trimmedUrl.slice(1) : trimmedUrl;
 
   // Final composite URL
-  const finalUrl = `${BASE_URL}/${cleanPath}`;
+  const finalUrl = `${BASE_URL.replace(/\/$/, '')}/${cleanPath}`;
 
-  // Only log if it's likely a profile pic to avoid spamming
+  // Log only profile/upload related URLs
   if (cleanPath.includes('profiles') || cleanPath.includes('uploads')) {
-    console.log(`[getImageUrl] Input: ${url} -> Output: ${finalUrl}`);
+    console.log(`[getImageUrl] Resolved: ${trimmedUrl} -> ${finalUrl}`);
   }
 
   return finalUrl;

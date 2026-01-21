@@ -1,3 +1,4 @@
+import AuthenticatedImage from "@/components/AuthenticatedImage";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { getCurrentUser, getImageUrl, getUserById, setAuthToken } from "@/services/api";
@@ -8,7 +9,6 @@ import React, { useEffect, useState } from "react";
 import {
     ActivityIndicator,
     Alert,
-    Image,
     RefreshControl,
     ScrollView,
     StatusBar,
@@ -16,7 +16,7 @@ import {
     Switch,
     Text,
     TouchableOpacity,
-    View,
+    View
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -40,6 +40,7 @@ interface UserProfile {
     };
     created_at?: string;
     profile_pic_url?: string;
+    url?: string;
 }
 
 export default function AccountScreen() {
@@ -288,8 +289,8 @@ export default function AccountScreen() {
             >
                 {/* Profile Header Card */}
                 <View style={[styles.profileHeaderCard, { backgroundColor: colors.card }]}>
-                    {userProfile.profile_pic_url ? (
-                        <Image source={{ uri: getImageUrl(userProfile.profile_pic_url) as string }} style={styles.avatarImage} />
+                    {userProfile.profile_pic_url || userProfile.url ? (
+                        <AuthenticatedImage uri={getImageUrl(userProfile.profile_pic_url || userProfile.url)} style={styles.avatarImage} />
                     ) : (
                         <View style={styles.avatar}>
                             <Text style={styles.avatarText}>
