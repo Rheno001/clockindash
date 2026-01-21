@@ -261,7 +261,7 @@ export default function DashboardScreen() {
 
                     if (userData) {
                         if (userData.name) setUserName(userData.name);
-                        if (userData.profile_pic_url) setUserProfilePic(userData.profile_pic_url);
+                        if (userData.profile_pic_url) setUserProfilePic(getImageUrl(userData.profile_pic_url));
 
                         // Extract branch details
                         const branchDetails = userData.branch;
@@ -1025,7 +1025,7 @@ export default function DashboardScreen() {
             >
 
                 {/* Attendance Section - For Staff and Department Heads (CEO exempted) */}
-                {userRole && ['GENERAL_STAFF', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD', 'ME_QC'].includes(userRole) && (
+                {userRole && ['GENERAL_STAFF', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD', 'ME_QC', 'CORPER', 'INTERN'].includes(userRole) && (
                     <View style={styles.sectionContainer}>
                         <View style={styles.attendanceHeaderRow}>
                             <View>
