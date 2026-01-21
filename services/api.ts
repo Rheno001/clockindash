@@ -15,16 +15,24 @@ console.log('Target BASE_URL:', BASE_URL);
  */
 export const getImageUrl = (url?: string | null) => {
   if (!url) return null;
+
   // If it's already a full http URL, return it
   if (url.startsWith('http')) {
-    // If the URL contains localhost but we are not on localhost, we might need to swap it
-    // But for now, let's assume if it has http it's mostly correct or at least attempted
     return url;
   }
-  // Otherwise, join with BASE_URL
-  // Ensure we don't have double slashes
+
+  // Ensure we don't have leading slashes that cause issues with template literals
   const cleanPath = url.startsWith('/') ? url.slice(1) : url;
-  return `${BASE_URL}/${cleanPath}`;
+
+  // Final composite URL
+  const finalUrl = `${BASE_URL}/${cleanPath}`;
+
+  // Only log if it's likely a profile pic to avoid spamming
+  if (cleanPath.includes('profiles') || cleanPath.includes('uploads')) {
+    console.log(`[getImageUrl] Input: ${url} -> Output: ${finalUrl}`);
+  }
+
+  return finalUrl;
 };
 
 export const api = axios.create({

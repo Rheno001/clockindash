@@ -261,7 +261,8 @@ export default function DashboardScreen() {
 
                     if (userData) {
                         if (userData.name) setUserName(userData.name);
-                        if (userData.profile_pic_url) setUserProfilePic(getImageUrl(userData.profile_pic_url));
+                        const picUrl = userData.profile_pic_url || userData.url;
+                        if (picUrl) setUserProfilePic(getImageUrl(picUrl));
 
                         // Extract branch details
                         const branchDetails = userData.branch;
