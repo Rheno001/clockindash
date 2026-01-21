@@ -86,7 +86,10 @@ export default function CreateBranchScreen() {
                 return;
             }
 
-            const loc = await Location.getCurrentPositionAsync({});
+            const loc = await Location.getCurrentPositionAsync({
+                accuracy: Location.Accuracy.Highest,
+                mayShowUserSettingsDialog: true,
+            });
             setLocation({
                 lat: loc.coords.latitude,
                 long: loc.coords.longitude
