@@ -352,7 +352,7 @@ export default function AccountScreen() {
                                 <Ionicons name="finger-print-outline" size={20} color="#008751" />
                             </View>
                             <View style={styles.infoContent}>
-                                <Text style={styles.infoLabel}>User ID</Text>
+                                <Text style={styles.infoLabel}>Staff ID</Text>
                                 <Text style={[styles.infoValue, styles.monoText, { color: colors.text }]}>
                                     {userProfile.id || userProfile._id}
                                 </Text>
@@ -473,14 +473,15 @@ export default function AccountScreen() {
                                     <Text style={[styles.actionTitle, { color: colors.text }]}>Dark Mode</Text>
                                     <Text style={[styles.actionSubtitle, { color: colors.textSecondary }]}>Toggle dark theme</Text>
                                 </View>
+                                <Switch
+                                    trackColor={{ false: "#767577", true: colors.primary }}
+                                    thumbColor={"#f4f3f4"}
+                                    ios_backgroundColor="#3e3e3e"
+                                    onValueChange={(val) => setTheme(val ? 'dark' : 'light')}
+                                    value={actualTheme === 'dark'}
+                                />
                             </View>
-                            <Switch
-                                trackColor={{ false: "#767577", true: colors.primary }}
-                                thumbColor={"#f4f3f4"}
-                                ios_backgroundColor="#3e3e3e"
-                                onValueChange={(val) => setTheme(val ? 'dark' : 'light')}
-                                value={actualTheme === 'dark'}
-                            />
+
                         </View>
                     </View>
                 </View>
@@ -649,6 +650,7 @@ const styles = StyleSheet.create({
     },
     infoRow: {
         flexDirection: "row",
+        alignItems: "center",
         paddingVertical: 12,
         borderBottomWidth: 1,
         borderBottomColor: "#f3f4f6",
@@ -660,7 +662,7 @@ const styles = StyleSheet.create({
         backgroundColor: "#e6f4ea",
         justifyContent: "center",
         alignItems: "center",
-        marginRight: 15,
+        marginRight: 12,
     },
     infoContent: {
         flex: 1,
