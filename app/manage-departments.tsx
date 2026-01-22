@@ -219,15 +219,15 @@ export default function DepartmentManagementScreen() {
         try {
             setSettingHead(true);
 
-            // The user provided this specific token in the latest prompt for CEO/ME_QC operations
-            const PROVIDED_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZlM2UyMDYwLTRkMDQtNGE0ZS04YTBmLTA1MjAxM2RlMDBmMiIsImlhdCI6MTc2NzY0NDIwNSwiZXhwIjoxNzcwMjM2MjA1fQ.AGC0oMFMtIFT_YEzxWBVvwX47rPga3JOjyo3M8arsLU";
+            // Fetch current session token instead of using expired hardcoded token
+            const sessionToken = await getToken();
 
-            console.log(`Setting head for ${selectedDept.name} using provided token...`);
+            console.log(`Setting head for ${selectedDept.name} using active session...`);
 
             await setDepartmentHead({
                 department_id: selectedDept.id,
                 user_id: userId
-            }, PROVIDED_TOKEN);
+            }, sessionToken || undefined);
 
             showAlert("Success", `${userName} has been set as the head of ${selectedDept.name} department`, "success");
             setShowUserModal(false);
@@ -277,13 +277,13 @@ export default function DepartmentManagementScreen() {
                         try {
                             setSettingHead(true);
 
-                            // Using the provided reliable token for CEO/ME_QC operations
-                            const PROVIDED_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZlM2UyMDYwLTRkMDQtNGE0ZS04YTBmLTA1MjAxM2RlMDBmMiIsImlhdCI6MTc2NzY0NjY1OCwiZXhwIjoxNzcwMjM4NjU4fQ.NazZ14DpmPq5BI7JoyCERIXJmjfOSbfDSGsV24w1Qv4";
+                            // Fetch current session token instead of using expired hardcoded token
+                            const sessionToken = await getToken();
 
                             await removeDepartmentHead({
                                 departmentId: dept.id,
                                 userId: headId
-                            }, PROVIDED_TOKEN);
+                            }, sessionToken || undefined);
 
                             showAlert("Success", `Head removed from ${dept.name}`, "success");
                             fetchDepartments();

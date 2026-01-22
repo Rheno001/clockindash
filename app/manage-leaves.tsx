@@ -64,6 +64,10 @@ export default function ManageLeavesScreen() {
     useEffect(() => {
         const checkAccess = async () => {
             try {
+                // Initialize auth first to ensure global token is set
+                const { initAuthFromStore } = await import('@/services/auth');
+                await initAuthFromStore();
+
                 const userRes = await api.get('/api/lookups/users/me') as any;
                 const userData = userRes.data?.data;
                 const managerStatus = userData?.is_manager || ['CEO', 'ME_QC', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole || '');
@@ -84,11 +88,12 @@ export default function ManageLeavesScreen() {
     }, [userRole]);
 
     const fetchPendingRequests = async () => {
-        const VALID_EXEC_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjllNzU5MGFiLWI0NDgtNGExNC04NTg5LWQ2ZjU5ZjkwMjJmZiIsImlhdCI6MTc2NzYwNzQwNywiZXhwIjoxNzcwMTk5NDA3fQ.CCqVH2xpxGU8GJAXQDfHy9M6VzR4sQxsdXpmvpR-P_w";
         try {
-            const sessionToken = await getToken();
-            const token = sessionToken || VALID_EXEC_TOKEN;
-            if (!token) return;
+            const token = await getToken();
+            if (!token) {
+                console.error("No auth token available for fetching pending requests");
+                return;
+            }
             setAuthToken(token);
 
             const res: any = await api.get('/api/leave/pending');
@@ -107,11 +112,12 @@ export default function ManageLeavesScreen() {
 
     const handleResponse = async (id: string, status: 'APPROVED' | 'REJECTED') => {
         setActingId(id);
-        const VALID_EXEC_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjllNzU5MGFiLWI0NDgtNGExNC04NTg5LWQ2ZjU5ZjkwMjJmZiIsImlhdCI6MTc2NzYwNzQwNywiZXhwIjoxNzcwMTk5NDA3fQ.CCqVH2xpxGU8GJAXQDfHy9M6VzR4sQxsdXpmvpR-P_w";
         try {
-            const sessionToken = await getToken();
-            const token = sessionToken || VALID_EXEC_TOKEN;
-            if (!token) return;
+            const token = await getToken();
+            if (!token) {
+                Alert.alert("Authentication Error", "You must be logged in to perform this action.");
+                return;
+            }
             setAuthToken(token);
 
             const res = await api.post(`/api/leave/${id}/respond`, { action: status === 'APPROVED' ? 'APPROVE' : 'REJECT' });

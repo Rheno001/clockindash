@@ -169,12 +169,7 @@ export const getAllUsers = () => api.get("/api/lookups/users");
 export const getCurrentUser = () => api.get("/api/lookups/users/me");
 export const getUserById = (id: string) => api.get(`/api/lookups/users/${id}`);
 export const createUser = (payload: Record<string, any>) => {
-  const token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjJkNzhiODYwLTllYjctNDMzNi1hMjMxLWYxNTBkMzdkMWNiNCIsImlhdCI6MTc2NzgxNjUwOSwiZXhwIjoxNzcwNDA4NTA5fQ.5lFTTFmJwUEM2fKe4fviYPeqHZza9lASUhkM9PW847k";
-  return api.post("/api/lookups/users", payload, {
-    headers: {
-      Authorization: `Bearer ${token}`
-    }
-  });
+  return api.post("/api/lookups/users", payload);
 };
 
 // Ticket endpoints
