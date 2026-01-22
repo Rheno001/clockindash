@@ -54,13 +54,13 @@ export default function LeaveManagementScreen() {
     const [typeOpen, setTypeOpen] = useState(false);
     const [typeItems, setTypeItems] = useState([
         { label: 'Leave', value: 'LEAVE' },
-        { label: 'Medical / Sick', value: 'MEDICAL' },
+        { label: 'Medical ', value: 'MEDICAL' },
         { label: 'Work Related', value: 'WORK' },
         { label: 'Education', value: 'EDUCATION' },
         { label: 'Vacation', value: 'VACATION' },
-        { label: 'Maternity', value: 'MATERNITY' },
-        { label: 'Paternity', value: 'PATERNITY' },
-        { label: 'Others', value: 'OTHERS' },
+        { label: 'MATERNITY', value: 'MATERNITY' },
+        { label: 'PATERNITY', value: 'PATERNITY' },
+        { label: 'OTHERS', value: 'OTHERS' },
     ]);
     const [reason, setReason] = useState('');
     const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
@@ -227,9 +227,9 @@ export default function LeaveManagementScreen() {
         { label: 'Work Related', value: 'WORK', icon: 'briefcase-outline' },
         { label: 'Education', value: 'EDUCATION', icon: 'school-outline' },
         { label: 'Vacation', value: 'VACATION', icon: 'airplane-outline' },
-        { label: 'Maternity', value: 'MATERNITY', icon: 'woman-outline' },
-        { label: 'Paternity', value: 'PATERNITY', icon: 'man-outline' },
-        { label: 'Others', value: 'OTHERS', icon: 'ellipsis-horizontal-circle-outline' },
+        { label: 'MATERNITY', value: 'MATERNITY', icon: 'woman-outline' },
+        { label: 'PATERNITY', value: 'PATERNITY', icon: 'man-outline' },
+        { label: 'OTHERS', value: 'OTHERS', icon: 'ellipsis-horizontal-circle-outline' },
     ];
 
     const handleViewDetail = (req: LeaveRequest) => {
