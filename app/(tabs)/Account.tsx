@@ -1,6 +1,7 @@
+import AuthenticatedImage from "@/components/AuthenticatedImage";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { getCurrentUser, getUserById, setAuthToken } from "@/services/api";
+import { getCurrentUser, getImageUrl, getUserById, setAuthToken } from "@/services/api";
 import { getToken } from "@/services/auth";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -15,7 +16,7 @@ import {
     Switch,
     Text,
     TouchableOpacity,
-    View,
+    View
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -39,6 +40,7 @@ interface UserProfile {
     };
     created_at?: string;
     profile_pic_url?: string;
+    url?: string;
 }
 
 export default function AccountScreen() {
@@ -287,22 +289,15 @@ export default function AccountScreen() {
             >
                 {/* Profile Header Card */}
                 <View style={[styles.profileHeaderCard, { backgroundColor: colors.card }]}>
-                    <View style={styles.avatarContainer}>
-                        {userProfile.profile_pic_url ? (
-                            <View style={styles.avatar}>
-                                {/* Image would go here if available */}
-                                <Text style={styles.avatarText}>
-                                    {userProfile.name.charAt(0).toUpperCase()}
-                                </Text>
-                            </View>
-                        ) : (
-                            <View style={styles.avatar}>
-                                <Text style={styles.avatarText}>
-                                    {userProfile.name.charAt(0).toUpperCase()}
-                                </Text>
-                            </View>
-                        )}
-                    </View>
+                    {userProfile.profile_pic_url || userProfile.url ? (
+                        <AuthenticatedImage uri={getImageUrl(userProfile.profile_pic_url || userProfile.url)} style={styles.avatarImage} />
+                    ) : (
+                        <View style={styles.avatar}>
+                            <Text style={styles.avatarText}>
+                                {userProfile.name.charAt(0).toUpperCase()}
+                            </Text>
+                        </View>
+                    )}
                     <Text style={[styles.profileName, { color: colors.text }]}>{userProfile.name}</Text>
                     <View style={[styles.roleBadge, { backgroundColor: getRoleColor(userProfile.role) }]}>
                         <MaterialCommunityIcons
@@ -596,6 +591,13 @@ const styles = StyleSheet.create({
         backgroundColor: "#e0f2f1",
         justifyContent: "center",
         alignItems: "center",
+        borderWidth: 4,
+        borderColor: "#008751",
+    },
+    avatarImage: {
+        width: 100,
+        height: 100,
+        borderRadius: 50,
         borderWidth: 4,
         borderColor: "#008751",
     },

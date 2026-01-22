@@ -1,7 +1,8 @@
+import AuthenticatedImage from '@/components/AuthenticatedImage';
 import CustomAlert, { AlertButton, AlertType } from '@/components/CustomAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { api, getUserById, getUserLeaveRequests, getImageUrl } from '@/services/api';
+import { api, getImageUrl, getUserById, getUserLeaveRequests } from '@/services/api';
 import { getToken } from '@/services/auth';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -9,7 +10,6 @@ import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Dimensions,
-    Image,
     RefreshControl,
     ScrollView,
     StatusBar,
@@ -39,6 +39,7 @@ interface UserProfile {
     };
     created_at: string;
     profile_pic_url?: string;
+    url?: string;
 }
 
 interface AttendanceSummary {
@@ -480,8 +481,8 @@ export default function StaffDetailsScreen() {
                 {/* Profile Header */}
                 <View style={[styles.profileHeader, { backgroundColor: colors.card }]}>
                     <View style={styles.avatarWrapper}>
-                        {user.profile_pic_url ? (
-                            <Image source={{ uri: getImageUrl(user.profile_pic_url) as string }} style={styles.avatarImage} />
+                        {user.profile_pic_url || user.url ? (
+                            <AuthenticatedImage uri={getImageUrl(user.profile_pic_url || user.url)} style={styles.avatarImage} />
                         ) : (
                             <View style={[styles.avatarPlaceholder, { backgroundColor: colors.primary }]}>
                                 <Text style={styles.avatarText}>{user.name.charAt(0).toUpperCase()}</Text>

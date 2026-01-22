@@ -1,3 +1,4 @@
+import AuthenticatedImage from "@/components/AuthenticatedImage";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { api, getAllUsers, getImageUrl, setAuthToken } from "@/services/api";
@@ -8,7 +9,6 @@ import React, { useEffect, useState } from "react";
 import {
     ActivityIndicator,
     FlatList,
-    Image,
     StatusBar,
     StyleSheet,
     Text,
@@ -30,6 +30,7 @@ interface User {
         name: string;
     };
     profile_pic_url?: string;
+    url: string;
 }
 
 export default function StaffScreen() {
@@ -240,8 +241,8 @@ export default function StaffScreen() {
             }}
         >
             <View style={styles.avatarContainer}>
-                {item.profile_pic_url ? (
-                    <Image source={{ uri: getImageUrl(item.profile_pic_url) as string }} style={styles.avatar} />
+                {item.profile_pic_url || item.url ? (
+                    <AuthenticatedImage uri={getImageUrl(item.profile_pic_url || item.url)} style={styles.avatar} />
                 ) : (
                     <View style={[styles.avatarPlaceholder, { backgroundColor: colors.primary + '15' }]}>
                         <Text style={[styles.avatarText, { color: colors.primary }]}>
@@ -288,7 +289,7 @@ export default function StaffScreen() {
             {/* <View style={styles.chevronWrapper}>
                 <Ionicons name="chevron-forward" size={18} color={colors.textSecondary + '50'} />
             </View> */}
-        </TouchableOpacity>
+        </TouchableOpacity >
     );
 
     return (

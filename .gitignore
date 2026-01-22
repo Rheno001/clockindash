@@ -12,6 +12,7 @@ expo-env.d.ts
 
 # Native
 .kotlin/
+.idea
 *.orig.*
 *.jks
 *.p8

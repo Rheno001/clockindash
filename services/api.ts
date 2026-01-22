@@ -14,17 +14,28 @@ console.log('Target BASE_URL:', BASE_URL);
  * Helper to ensure image URLs are absolute and use the correct base URL
  */
 export const getImageUrl = (url?: string | null) => {
-  if (!url) return null;
+  if (!url || typeof url !== 'string') return null;
+
+  const trimmedUrl = url.trim();
+  if (!trimmedUrl) return null;
+
   // If it's already a full http URL, return it
-  if (url.startsWith('http')) {
-    // If the URL contains localhost but we are not on localhost, we might need to swap it
-    // But for now, let's assume if it has http it's mostly correct or at least attempted
-    return url;
+  if (trimmedUrl.startsWith('http')) {
+    return trimmedUrl;
   }
-  // Otherwise, join with BASE_URL
-  // Ensure we don't have double slashes
-  const cleanPath = url.startsWith('/') ? url.slice(1) : url;
-  return `${BASE_URL}/${cleanPath}`;
+
+  // Ensure we don't have leading slashes that cause issues with template literals
+  const cleanPath = trimmedUrl.startsWith('/') ? trimmedUrl.slice(1) : trimmedUrl;
+
+  // Final composite URL
+  const finalUrl = `${BASE_URL.replace(/\/$/, '')}/${cleanPath}`;
+
+  // Log only profile/upload related URLs
+  if (cleanPath.includes('profiles') || cleanPath.includes('uploads')) {
+    console.log(`[getImageUrl] Resolved: ${trimmedUrl} -> ${finalUrl}`);
+  }
+
+  return finalUrl;
 };
 
 export const api = axios.create({

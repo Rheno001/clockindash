@@ -1,3 +1,4 @@
+import AuthenticatedImage from "@/components/AuthenticatedImage";
 import CustomAlert, { AlertButton, AlertType } from "@/components/CustomAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -12,7 +13,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
     Dimensions,
-    Image,
     Modal,
     Platform,
     ScrollView,
@@ -261,7 +261,8 @@ export default function DashboardScreen() {
 
                     if (userData) {
                         if (userData.name) setUserName(userData.name);
-                        if (userData.profile_pic_url) setUserProfilePic(userData.profile_pic_url);
+                        const picUrl = userData.profile_pic_url || userData.url;
+                        if (picUrl) setUserProfilePic(getImageUrl(picUrl));
 
                         // Extract branch details
                         const branchDetails = userData.branch;
@@ -822,7 +823,7 @@ export default function DashboardScreen() {
                 <TouchableOpacity style={styles.headerRight} onPress={() => setIsDrawerOpen(true)}>
                     <View style={[styles.miniAvatar, { backgroundColor: colors.primary }]}>
                         {userProfilePic ? (
-                            <Image source={{ uri: getImageUrl(userProfilePic) as string }} style={{ width: 32, height: 32, borderRadius: 16 }} />
+                            <AuthenticatedImage uri={userProfilePic} style={{ width: 32, height: 32, borderRadius: 16 }} />
                         ) : (
                             <Text style={styles.miniAvatarText}>{userName.charAt(0)}</Text>
                         )}
@@ -845,7 +846,7 @@ export default function DashboardScreen() {
                             <View style={[styles.drawerHeader, { borderBottomColor: colors.border }]}>
                                 <View style={[styles.largeAvatar, { backgroundColor: colors.primary }]}>
                                     {userProfilePic ? (
-                                        <Image source={{ uri: getImageUrl(userProfilePic) as string }} style={{ width: 60, height: 60, borderRadius: 30 }} />
+                                        <AuthenticatedImage uri={userProfilePic} style={{ width: 60, height: 60, borderRadius: 30 }} />
                                     ) : (
                                         <Text style={styles.largeAvatarText}>{userName.charAt(0)}</Text>
                                     )}
@@ -1025,7 +1026,7 @@ export default function DashboardScreen() {
             >
 
                 {/* Attendance Section - For Staff and Department Heads (CEO exempted) */}
-                {userRole && ['GENERAL_STAFF', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD', 'ME_QC'].includes(userRole) && (
+                {userRole && ['GENERAL_STAFF', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD', 'ME_QC', 'CORPER', 'INTERN'].includes(userRole) && (
                     <View style={styles.sectionContainer}>
                         <View style={styles.attendanceHeaderRow}>
                             <View>

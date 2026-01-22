@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface Branch {
@@ -86,48 +86,93 @@ export default function CreateBranchScreen() {
                 return;
             }
 
-            const loc = await Location.getCurrentPositionAsync({});
+            // On Android, explicitly request high accuracy mode (Google Play Services)
+            if (Platform.OS === 'android') {
+                try {
+                    await Location.enableNetworkProviderAsync();
+                } catch (e) {
+                    console.log("Network provider enablement failed or already on:", e);
+                }
+            }
+
+            const servicesEnabled = await Location.hasServicesEnabledAsync();
+            if (!servicesEnabled) {
+                setLocationError('Location services are disabled');
+                Alert.alert("Location Error", "Please enable location services on your device.");
+                return;
+            }
+
+            // Fetch fresh position only (no last known)
+            let freshLoc = null;
+            const accuracyLevels = [
+                Location.Accuracy.Highest,
+                Location.Accuracy.High,
+            ];
+
+            for (const accuracy of accuracyLevels) {
+                try {
+                    console.log(`Attempting to fetch fresh location with accuracy: ${accuracy}`);
+                    freshLoc = await Location.getCurrentPositionAsync({
+                        accuracy: accuracy,
+                        mayShowUserSettingsDialog: true,
+                    });
+                    if (freshLoc) break;
+                } catch (err) {
+                    console.warn(`Failed to fetch with accuracy ${accuracy}:`, err);
+                }
+            }
+
+            if (!freshLoc) {
+                throw new Error("Could not fetch fresh location after multiple attempts.");
+            }
+
             setLocation({
-                lat: loc.coords.latitude,
-                long: loc.coords.longitude
+                lat: freshLoc.coords.latitude,
+                long: freshLoc.coords.longitude
             });
             setLocationError(null);
 
-            // Reverse Geocode
-            try {
-                const reverseGeocoded = await Location.reverseGeocodeAsync({
-                    latitude: loc.coords.latitude,
-                    longitude: loc.coords.longitude
-                });
-
-                if (reverseGeocoded.length > 0) {
-                    const details = reverseGeocoded[0];
-                    console.log("Reverse Geocoded:", details);
-
-                    const street = details.street || details.name || "Unknown Street";
-                    const city = details.city || details.subregion || details.region || "Unknown City";
-
-                    // Use district/area for the branch name as requested
-                    const area = details.district || details.subregion || details.city || street;
-                    const name = `${area} Branch`;
-
-                    const address = [details.street, details.name, details.district, details.city].filter(Boolean).join(", ");
-
-                    setAddressDetails({
-                        name: name,
-                        city: city,
-                        address: address
-                    });
-                }
-            } catch (geoError) {
-                console.error("Reverse geocoding failed:", geoError);
-                // Fallback or keep null
-            }
+            // Reverse Geocode fresh location
+            await performReverseGeocode(freshLoc.coords.latitude, freshLoc.coords.longitude);
 
         } catch (error) {
-            console.error("Error getting location:", error);
+            console.error("Error getting fresh location:", error);
             setLocationError('Failed to get current location');
-            Alert.alert("Location Error", "Could not fetch your GPS coordinates. Please ensure GPS is enabled.");
+            Alert.alert(
+                "Location Error",
+                "Could not fetch your live GPS coordinates. Please ensure GPS is enabled and you're not in a deep indoor area where GPS signals cannot reach."
+            );
+        }
+    };
+
+    const performReverseGeocode = async (latitude: number, longitude: number) => {
+        try {
+            const reverseGeocoded = await Location.reverseGeocodeAsync({
+                latitude: latitude,
+                longitude: longitude
+            });
+
+            if (reverseGeocoded.length > 0) {
+                const details = reverseGeocoded[0];
+                console.log("Reverse Geocoded:", details);
+
+                const street = details.street || details.name || "Unknown Street";
+                const city = details.city || details.subregion || details.region || "Unknown City";
+
+                // Use district/area for the branch name as requested
+                const area = details.district || details.subregion || details.city || street;
+                const name = `${area} Branch`;
+
+                const address = [details.street, details.name, details.district, details.city].filter(Boolean).join(", ");
+
+                setAddressDetails({
+                    name: name,
+                    city: city,
+                    address: address
+                });
+            }
+        } catch (geoError) {
+            console.error("Reverse geocoding failed:", geoError);
         }
     };
 
