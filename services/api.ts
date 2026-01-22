@@ -1,4 +1,4 @@
-/** API Service updated with Leave Management endpoints */
+/** API Service updated with Appraisal endpoints - 2026-01-22 */
 import axios from "axios";
 
 // Use environment variable if available; otherwise fall back to the production URL.
@@ -54,6 +54,13 @@ api.interceptors.request.use(request => {
   console.error('[API Request Error]', error);
   return Promise.reject(error);
 });
+
+// Appraisal / Daily Log endpoints
+export const submitDailyLog = (payload: { achievements: string; challenges: string; date?: string }) =>
+  api.post("/api/appraisals", payload);
+
+export const getMonthlyAppraisals = (params: { userId?: string; month: number; year: number }) =>
+  api.get("/api/appraisals/monthly", { params });
 
 // Add response interceptor for debugging
 api.interceptors.response.use(response => {
@@ -157,11 +164,21 @@ export const setDepartmentHead = (payload: { department_id: string; user_id: str
   }, config);
 };
 
-// Remove department head - added/updated to fix undefined error
-export const removeDepartmentHead = (payload: { departmentId: string; userId: string }, token?: string) => {
+// Add user to department
+export const addDepartmentUser = (payload: { departmentId: string; userId: string }, token?: string) => {
   const config = token ? { headers: { Authorization: `Bearer ${token}` } } : {};
-  // Backend requires PATCH for this endpoint
+  return api.patch("/api/departments/add-user", payload, config);
+};
+
+// Remove user from department
+export const removeDepartmentUser = (payload: { departmentId: string; userId: string }, token?: string) => {
+  const config = token ? { headers: { Authorization: `Bearer ${token}` } } : {};
   return api.patch("/api/departments/remove-user", payload, config);
+};
+
+// Remove department head - legacy support alias
+export const removeDepartmentHead = (payload: { departmentId: string; userId: string }, token?: string) => {
+  return removeDepartmentUser(payload, token);
 };
 
 // User endpoints
@@ -218,5 +235,7 @@ export const getPendingLeaveRequests = () => api.get("/api/leave/pending");
 
 export const respondToLeaveRequest = (requestId: string, payload: { action: 'APPROVE' | 'REJECT'; comment?: string }) =>
   api.post(`/api/leave/${requestId}/respond`, payload);
+
+
 
 export default api;

@@ -291,6 +291,21 @@ export default function StaffDetailsScreen() {
                     </Text>
                 </View>
             </View>
+
+            {/* Appraisal Action */}
+            {isAdmin && (
+                <TouchableOpacity
+                    style={[styles.appraisalActionBtn, { backgroundColor: colors.primary + '10', borderColor: colors.primary }]}
+                    onPress={() => router.push({
+                        pathname: "/manage-appraisals",
+                        params: { userId: user.id, userName: user.name }
+                    })}
+                >
+                    <Ionicons name="bar-chart" size={20} color={colors.primary} />
+                    <Text style={[styles.appraisalActionText, { color: colors.primary }]}>View Monthly Appraisal Reports</Text>
+                    <Ionicons name="chevron-forward" size={18} color={colors.primary} />
+                </TouchableOpacity>
+            )}
         </View>
     );
 
@@ -598,6 +613,21 @@ const styles = StyleSheet.create({
     avatarWrapper: {
         position: 'relative',
         marginBottom: 20,
+    },
+    appraisalActionBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        padding: 16,
+        borderRadius: 16,
+        marginTop: 16,
+        borderWidth: 1,
+        borderStyle: 'dashed',
+    },
+    appraisalActionText: {
+        flex: 1,
+        marginLeft: 12,
+        fontSize: 14,
+        fontWeight: '700',
     },
     avatarImage: {
         width: 100,

@@ -1,7 +1,7 @@
 import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { createDepartment, deleteDepartment, getAllUsers, getDepartments, removeDepartmentHead, setDepartmentHead } from '@/services/api'; // re-import to fix cache
+import { addDepartmentUser, createDepartment, deleteDepartment, getAllUsers, getDepartments, removeDepartmentHead, removeDepartmentUser, setDepartmentHead } from '@/services/api'; // re-import to fix cache
 import { getToken, initAuthFromStore } from '@/services/auth';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -21,13 +21,9 @@ export default function DepartmentManagementScreen() {
     const [showCreateForm, setShowCreateForm] = useState(false);
 
     // Set Head States
-    const [showUserModal, setShowUserModal] = useState(false);
-    const [users, setUsers] = useState<any[]>([]);
-    const [filteredUsers, setFilteredUsers] = useState<any[]>([]);
-    const [userSearch, setUserSearch] = useState('');
-    const [selectedDept, setSelectedDept] = useState<any>(null);
-    const [settingHead, setSettingHead] = useState(false);
     const [loadingUsers, setLoadingUsers] = useState(false);
+    const [actionType, setActionType] = useState<'SET_HEAD' | 'MANAGE_MEMBERS'>('SET_HEAD');
+    const [isRemoving, setIsRemoving] = useState<string | null>(null);
 
     // Custom Alert State
     const [alertVisible, setAlertVisible] = useState(false);
@@ -202,12 +198,14 @@ export default function DepartmentManagementScreen() {
     const openSetHeadModal = (dept: any) => {
         // Only CEO and ME_QC can set head as per instructions
         const allowedRoles = ['CEO', 'ME_QC'];
+        // Note: In some cases ADMIN might need it, but sticking to user's "ME_QC" instruction if specific
         if (!userRole || !allowedRoles.includes(userRole)) {
             showAlert("Access Denied", "Only CEO and ME_QC can set department heads.", "error");
             return;
         }
 
         setSelectedDept(dept);
+        setActionType('SET_HEAD');
         setUserSearch('');
         setShowUserModal(true);
 
@@ -215,11 +213,28 @@ export default function DepartmentManagementScreen() {
         fetchEligibleUsers(dept.id);
     };
 
+    const openManageMembersModal = (dept: any) => {
+        // CEO, ME_QC, ADMIN, and the Department Head themselves can manage users
+        // For simplicity, we check if the user is the head later, but here we check roles
+        const allowedRoles = ['CEO', 'ME_QC', 'ADMIN', 'DEPARTMENT_HEAD', 'HOD'];
+        if (!userRole || !allowedRoles.includes(userRole)) {
+            showAlert("Access Denied", "You don't have permission to manage department users.", "error");
+            return;
+        }
+
+        setSelectedDept(dept);
+        setActionType('MANAGE_MEMBERS');
+        setUserSearch('');
+        setShowUserModal(true);
+
+        // For managing members, we want to show ALL users (to add new ones) 
+        // OR we can show existing ones with a "Remove" button
+        fetchUsers();
+    };
+
     const handleConfirmSetHead = async (userId: string, userName: string) => {
         try {
             setSettingHead(true);
-
-            // Fetch current session token instead of using expired hardcoded token
             const sessionToken = await getToken();
 
             console.log(`Setting head for ${selectedDept.name} using active session...`);
@@ -232,25 +247,56 @@ export default function DepartmentManagementScreen() {
             showAlert("Success", `${userName} has been set as the head of ${selectedDept.name} department`, "success");
             setShowUserModal(false);
             setUserSearch('');
-
-            // Refresh departments to show the new head
             fetchDepartments();
         } catch (error: any) {
             console.error("Failed to set department head:", error);
-
-            // Robust error message for debugging
-            let errorMsg = "Failed to set department head";
-            if (error.message === "Network Error") {
-                errorMsg = "Network Error: Could not reach the server. Please check your internet connection or backend status.";
-            } else if (error?.response?.data?.message) {
-                errorMsg = error.response.data.message;
-            } else if (error.message) {
-                errorMsg = error.message;
-            }
-
-            showAlert("Error", errorMsg, "error");
+            const msg = error?.response?.data?.message || error.message || "Failed to set department head";
+            showAlert("Error", msg, "error");
         } finally {
             setSettingHead(false);
+        }
+    };
+
+    const handleConfirmAddMember = async (userId: string, userName: string) => {
+        try {
+            setSettingHead(true);
+            const sessionToken = await getToken();
+
+            await addDepartmentUser({
+                departmentId: selectedDept.id,
+                userId: userId
+            }, sessionToken || undefined);
+
+            showAlert("Success", `${userName} added to ${selectedDept.name}`, "success");
+            // Don't close modal, just refresh lists
+            fetchDepartments();
+        } catch (error: any) {
+            console.error("Failed to add user:", error);
+            const msg = error?.response?.data?.message || error.message || "Failed to add user";
+            showAlert("Error", msg, "error");
+        } finally {
+            setSettingHead(false);
+        }
+    };
+
+    const handleRemoveMember = async (userId: string, userName: string) => {
+        try {
+            setIsRemoving(userId);
+            const sessionToken = await getToken();
+
+            await removeDepartmentUser({
+                departmentId: selectedDept.id,
+                userId: userId
+            }, sessionToken || undefined);
+
+            showAlert("Success", `${userName} removed from ${selectedDept.name}`, "success");
+            fetchDepartments();
+        } catch (error: any) {
+            console.error("Failed to remove user:", error);
+            const msg = error?.response?.data?.message || error.message || "Failed to remove user";
+            showAlert("Error", msg, "error");
+        } finally {
+            setIsRemoving(null);
         }
     };
 
@@ -514,12 +560,23 @@ export default function DepartmentManagementScreen() {
                                                 )}
                                             </View>
 
-                                            <View style={styles.deptActions}>
-                                                {(userRole === 'ME_QC') && (
+                                            <View style={styles.mgmtActions}>
+                                                {(userRole === 'CEO' || userRole === 'ME_QC' || userRole === 'ADMIN' || userRole === 'DEPARTMENT_HEAD' || userRole === 'HOD') && (
+                                                    <TouchableOpacity
+                                                        style={[styles.actionIconButton, { backgroundColor: colors.primary + '10' }]}
+                                                        onPress={() => openManageMembersModal(dept)}
+                                                        title="Manage Members"
+                                                    >
+                                                        <Ionicons name="people" size={16} color={colors.primary} />
+                                                    </TouchableOpacity>
+                                                )}
+
+                                                {(userRole === 'CEO' || userRole === 'ME_QC') && (
                                                     <View style={styles.mgmtActions}>
                                                         <TouchableOpacity
                                                             style={[styles.actionIconButton, { backgroundColor: colors.primary + '10' }]}
                                                             onPress={() => openSetHeadModal(dept)}
+                                                            title="Set Head"
                                                         >
                                                             <Ionicons name={hasHead ? "sync" : "person-add"} size={16} color={colors.primary} />
                                                         </TouchableOpacity>
@@ -528,6 +585,7 @@ export default function DepartmentManagementScreen() {
                                                             <TouchableOpacity
                                                                 style={[styles.actionIconButton, { backgroundColor: colors.error + '10' }]}
                                                                 onPress={() => handleRemoveHead(dept)}
+                                                                title="Remove Head"
                                                             >
                                                                 <Ionicons name="person-remove" size={16} color={colors.error} />
                                                             </TouchableOpacity>
@@ -610,8 +668,8 @@ export default function DepartmentManagementScreen() {
                                 renderItem={({ item }) => (
                                     <TouchableOpacity
                                         style={[styles.premiumUserItem, { borderBottomColor: colors.border + '50' }]}
-                                        onPress={() => handleConfirmSetHead(item.id, item.name)}
-                                        disabled={settingHead}
+                                        onPress={() => actionType === 'SET_HEAD' ? handleConfirmSetHead(item.id, item.name) : handleConfirmAddMember(item.id, item.name)}
+                                        disabled={settingHead || isRemoving === item.id}
                                     >
                                         <View style={[styles.userAvatarBox, { backgroundColor: colors.primary }]}>
                                             <Text style={styles.userAvatarChar}>
@@ -620,13 +678,28 @@ export default function DepartmentManagementScreen() {
                                         </View>
                                         <View style={styles.userMainInfo}>
                                             <Text style={[styles.userNameText, { color: colors.text }]}>{item.name}</Text>
-                                            <Text style={[styles.userEmailText, { color: colors.textSecondary }]}>{item.email}</Text>
+                                            <Text style={[styles.userEmailText, { color: colors.textSecondary }]}>
+                                                {item.email} {item.department_id === selectedDept?.id ? '(Member)' : ''}
+                                            </Text>
                                         </View>
-                                        {settingHead ? (
+
+                                        {settingHead && actionType !== 'MANAGE_MEMBERS' ? (
                                             <ActivityIndicator size="small" color={colors.primary} />
+                                        ) : actionType === 'MANAGE_MEMBERS' && item.department_id === selectedDept?.id ? (
+                                            <TouchableOpacity
+                                                onPress={() => handleRemoveMember(item.id, item.name)}
+                                                disabled={isRemoving === item.id}
+                                                style={[styles.selectIconBox, { backgroundColor: colors.error + '15' }]}
+                                            >
+                                                {isRemoving === item.id ? (
+                                                    <ActivityIndicator size="small" color={colors.error} />
+                                                ) : (
+                                                    <Ionicons name="trash-outline" size={20} color={colors.error} />
+                                                )}
+                                            </TouchableOpacity>
                                         ) : (
                                             <View style={[styles.selectIconBox, { backgroundColor: colors.primary + '15' }]}>
-                                                <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
+                                                <Ionicons name={actionType === 'SET_HEAD' ? "checkmark-circle" : "add-circle"} size={20} color={colors.primary} />
                                             </View>
                                         )}
                                     </TouchableOpacity>

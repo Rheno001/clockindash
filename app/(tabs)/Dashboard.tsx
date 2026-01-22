@@ -902,27 +902,54 @@ export default function DashboardScreen() {
                                         </View>
                                     </TouchableOpacity>
 
-                                    {!userRole || !['CEO', 'ME_QC'].includes(userRole) && (
-                                        <TouchableOpacity
-                                            style={[styles.drawerItem, { borderBottomColor: colors.border }]}
-                                            onPress={() => { setIsDrawerOpen(false); router.push("/leave-request"); }}
-                                        >
-                                            <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                                <MaterialCommunityIcons name="calendar-clock" size={20} color={colors.textSecondary} />
-                                            </View>
-                                            <Text style={[styles.drawerItemText, { color: colors.text }]}>Permissions</Text>
-                                        </TouchableOpacity>
-                                    )}
+                                    <TouchableOpacity
+                                        style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                        onPress={() => { setIsDrawerOpen(false); router.push("/leave-request"); }}
+                                    >
+                                        <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                            <MaterialCommunityIcons name="calendar-clock" size={20} color={colors.textSecondary} />
+                                        </View>
+                                        <Text style={[styles.drawerItemText, { color: colors.text }]}>Permissions</Text>
+                                    </TouchableOpacity>
 
                                     <TouchableOpacity
                                         style={[styles.drawerItem, { borderBottomColor: colors.border }]}
                                         onPress={() => { setIsDrawerOpen(false); router.push("/my-reports"); }}
                                     >
                                         <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                            <MaterialCommunityIcons name="file-document-outline" size={20} color={colors.textSecondary} />
+                                            <MaterialCommunityIcons name="chart-areaspline" size={20} color={colors.textSecondary} />
                                         </View>
-                                        <Text style={[styles.drawerItemText, { color: colors.text }]}>My Reports</Text>
+                                        <Text style={[styles.drawerItemText, { color: colors.text }]}>Attendance Reports</Text>
                                     </TouchableOpacity>
+
+
+                                    {userRole && ['ME_QC', 'DEPARTMENT_HEAD', 'ADMIN', 'GENERAL_STAFF', 'CORPER', 'INTERN'].includes(userRole) && (
+                                        <TouchableOpacity
+                                            style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                            onPress={() => { setIsDrawerOpen(false); router.push("/daily-appraisal"); }}
+                                        >
+                                            <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                                <MaterialCommunityIcons name="clipboard-edit-outline" size={20} color={colors.textSecondary} />
+                                            </View>
+                                            <Text style={[styles.drawerItemText, { color: colors.text }]}>Daily Appraisal</Text>
+                                        </TouchableOpacity>
+
+                                    )}
+
+                                    {userRole && ['ME_QC', 'DEPARTMENT_HEAD', 'ADMIN', 'GENERAL_STAFF', 'CORPER', 'INTERN'].includes(userRole) && (
+                                        <TouchableOpacity
+                                            style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                            onPress={() => { setIsDrawerOpen(false); router.push("/manage-appraisals"); }}
+                                        >
+                                            <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                                <MaterialCommunityIcons name="file-document-outline" size={20} color={colors.textSecondary} />
+                                            </View>
+                                            <Text style={[styles.drawerItemText, { color: colors.text }]}>Appraisal History</Text>
+                                        </TouchableOpacity>
+
+                                    )}
+
+
 
                                     <TouchableOpacity
                                         style={[styles.drawerItem, { borderBottomColor: colors.border }]}
@@ -985,6 +1012,16 @@ export default function DashboardScreen() {
                                                             <MaterialCommunityIcons name="office-building" size={20} color={colors.textSecondary} />
                                                         </View>
                                                         <Text style={[styles.drawerItemText, { color: colors.text }]}>Branch Management</Text>
+                                                    </TouchableOpacity>
+
+                                                    <TouchableOpacity
+                                                        style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                                        onPress={() => { setIsDrawerOpen(false); router.push("/manage-appraisals"); }}
+                                                    >
+                                                        <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                                            <MaterialCommunityIcons name="chart-bar" size={20} color={colors.primary} />
+                                                        </View>
+                                                        <Text style={[styles.drawerItemText, { color: colors.primary, fontWeight: '600' }]}>Staff Monthly Reports</Text>
                                                     </TouchableOpacity>
                                                 </>
                                             )}
