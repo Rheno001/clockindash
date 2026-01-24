@@ -25,6 +25,14 @@ export default function DepartmentManagementScreen() {
     const [actionType, setActionType] = useState<'SET_HEAD' | 'MANAGE_MEMBERS'>('SET_HEAD');
     const [isRemoving, setIsRemoving] = useState<string | null>(null);
 
+    // Modal & User Selection States
+    const [showUserModal, setShowUserModal] = useState(false);
+    const [selectedDept, setSelectedDept] = useState<any>(null);
+    const [users, setUsers] = useState<any[]>([]);
+    const [filteredUsers, setFilteredUsers] = useState<any[]>([]);
+    const [userSearch, setUserSearch] = useState('');
+    const [settingHead, setSettingHead] = useState(false);
+
     // Custom Alert State
     const [alertVisible, setAlertVisible] = useState(false);
     const [alertTitle, setAlertTitle] = useState("");

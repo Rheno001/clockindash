@@ -1,10 +1,10 @@
 import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { getAllUsers, getMonthlyAppraisals, submitDailyLog } from '@/services/api';
+import { getAllUsers, getCurrentUser, getMonthlyAppraisals, getUserById, submitDailyLog } from '@/services/api';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
-import * as ExpoFileSystem from 'expo-file-system';
+import * as ExpoFileSystem from 'expo-file-system/legacy';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ExpoSharing from 'expo-sharing';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -30,8 +30,9 @@ type ViewMode = 'MY_HISTORY' | 'STAFF_LIST';
 export default function ManageAppraisalsScreen() {
     const router = useRouter();
     const params = useLocalSearchParams();
-    const externalUserId = params.userId as string | undefined;
-    const externalUserName = params.userName as string | undefined;
+    // Ensure externalUserId is a string if it exists
+    const externalUserId = Array.isArray(params.userId) ? params.userId[0] : params.userId;
+    const externalUserName = Array.isArray(params.userName) ? params.userName[0] : params.userName;
 
     const { userRole } = useAuth();
     const { colors, actualTheme } = useTheme();
@@ -46,6 +47,7 @@ export default function ManageAppraisalsScreen() {
     const [staffList, setStaffList] = useState<any[]>([]);
     const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
     const [currentMonth, setCurrentMonth] = useState(new Date());
+    const [userInfo, setUserInfo] = useState<{ name: string; department: string } | null>(null);
 
     // Form State
     const [achievements, setAchievements] = useState('');
@@ -151,6 +153,31 @@ export default function ManageAppraisalsScreen() {
         }
     }, [currentMonth, viewMode]);
 
+    useEffect(() => {
+        const fetchUserInfo = async () => {
+            try {
+                let response;
+                if (externalUserId) {
+                    response = await getUserById(externalUserId);
+                } else {
+                    response = await getCurrentUser();
+                }
+                const data = response.data?.data || response.data;
+                const name = data.name || externalUserName || 'Unknown';
+                const department = data.department?.name || data.department || 'N/A';
+                setUserInfo({ name, department });
+            } catch (error) {
+                console.error("Failed to fetch user info", error);
+                setUserInfo({
+                    name: externalUserName || 'User',
+                    department: 'N/A'
+                });
+            }
+        };
+
+        fetchUserInfo();
+    }, [externalUserId]);
+
     // Update form when date changes
     useEffect(() => {
         if (viewMode === 'MY_HISTORY') {
@@ -180,7 +207,18 @@ export default function ManageAppraisalsScreen() {
                 Challenges: log.challenges
             }));
 
-            const ws = XLSX.utils.json_to_sheet(data);
+            // Create worksheet
+            const ws = XLSX.utils.json_to_sheet(data, { origin: "A5" } as any);
+
+            // Add Header Info
+            XLSX.utils.sheet_add_aoa(ws, [
+                ["Appraisal Report"],
+                ["Name:", userInfo?.name || "N/A"],
+                ["Department:", userInfo?.department || "N/A"],
+                ["Period:", currentMonth.toLocaleString('default', { month: 'long', year: 'numeric' })],
+                []
+            ], { origin: "A1" });
+
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, "Appraisals");
 
@@ -188,7 +226,7 @@ export default function ManageAppraisalsScreen() {
             const uri = ExpoFileSystem.documentDirectory + `Appraisals_${currentMonth.getFullYear()}_${currentMonth.getMonth() + 1}.xlsx`;
 
             await ExpoFileSystem.writeAsStringAsync(uri, wbout, {
-                encoding: ExpoFileSystem.EncodingType.Base64
+                encoding: 'base64'
             });
 
             await ExpoSharing.shareAsync(uri, {
@@ -210,9 +248,31 @@ export default function ManageAppraisalsScreen() {
             }
 
             const children = [];
+
             children.push(new Paragraph({
-                text: `Appraisals for ${currentMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}`,
+                text: "Appraisal Report",
                 heading: HeadingLevel.TITLE,
+                spacing: { after: 200 }
+            }));
+
+            children.push(new Paragraph({
+                children: [
+                    new TextRun({ text: "Name: ", bold: true }),
+                    new TextRun({ text: userInfo?.name || "N/A" })
+                ]
+            }));
+            children.push(new Paragraph({
+                children: [
+                    new TextRun({ text: "Department: ", bold: true }),
+                    new TextRun({ text: userInfo?.department || "N/A" })
+                ]
+            }));
+            children.push(new Paragraph({
+                children: [
+                    new TextRun({ text: "Period: ", bold: true }),
+                    new TextRun({ text: currentMonth.toLocaleString('default', { month: 'long', year: 'numeric' }) })
+                ],
+                spacing: { after: 400 }
             }));
 
             logs.forEach(log => {
@@ -250,7 +310,7 @@ export default function ManageAppraisalsScreen() {
             const uri = ExpoFileSystem.documentDirectory + `Appraisals_${currentMonth.getFullYear()}_${currentMonth.getMonth() + 1}.docx`;
 
             await ExpoFileSystem.writeAsStringAsync(uri, base64, {
-                encoding: ExpoFileSystem.EncodingType.Base64
+                encoding: 'base64'
             });
 
             await ExpoSharing.shareAsync(uri, {
@@ -319,8 +379,8 @@ export default function ManageAppraisalsScreen() {
                 </Text>
             </View>
             <View style={styles.submissionStats}>
-                <View style={[styles.statBadge, { backgroundColor: item.submissionCount > 0 ? '#d1fae5' : colors.border + '20' }]}>
-                    <Text style={[styles.statBadgeText, { color: item.submissionCount > 0 ? '#065f46' : colors.textSecondary }]}>
+                <View style={[styles.statBadge, { backgroundColor: item.submissionCount > 0 ? colors.successBackground : colors.border + '40' }]}>
+                    <Text style={[styles.statBadgeText, { color: item.submissionCount > 0 ? colors.success : colors.textSecondary }]}>
                         {item.submissionCount || 0} Logs
                     </Text>
                 </View>
@@ -348,7 +408,7 @@ export default function ManageAppraisalsScreen() {
 
             {/* View Mode Toggle (for Managers only if not viewing a specific user) */}
             {isManagement && !externalUserId && (
-                <View style={styles.modeToggleContainer}>
+                <View style={[styles.modeToggleContainer, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
                     <TouchableOpacity
                         style={[styles.modeTab, viewMode === 'STAFF_LIST' && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
                         onPress={() => setViewMode('STAFF_LIST')}
@@ -367,7 +427,7 @@ export default function ManageAppraisalsScreen() {
             {viewMode === 'STAFF_LIST' ? (
                 <View style={{ flex: 1 }}>
                     {/* Month Selector for Staff List */}
-                    <View style={styles.monthSelector}>
+                    <View style={[styles.monthSelector, { backgroundColor: colors.card }]}>
                         <TouchableOpacity onPress={() => {
                             const prev = new Date(currentMonth);
                             prev.setMonth(prev.getMonth() - 1);
@@ -466,30 +526,46 @@ export default function ManageAppraisalsScreen() {
                                 <View style={styles.labelRow}>
                                     <Text style={[styles.label, { color: colors.text }]}>Achievements</Text>
                                     {logExists && (
-                                        <View style={[styles.statusBadge, { backgroundColor: '#d1fae5' }]}>
-                                            <Text style={styles.statusBadgeText}>Submitted</Text>
+                                        <View style={[styles.statusBadge, { backgroundColor: colors.successBackground }]}>
+                                            <Text style={[styles.statusBadgeText, { color: colors.success }]}>Submitted</Text>
                                         </View>
                                     )}
                                 </View>
                                 <TextInput
-                                    style={[styles.textArea, { backgroundColor: colors.card, color: colors.text, borderColor: colors.border }]}
                                     placeholder="Achievements..."
                                     multiline
                                     value={achievements}
                                     onChangeText={setAchievements}
                                     editable={!externalUserId && !loading}
+                                    selectTextOnFocus={!externalUserId}
+                                    style={[
+                                        styles.textArea,
+                                        {
+                                            backgroundColor: !!externalUserId ? colors.background : colors.card,
+                                            color: !!externalUserId ? colors.textSecondary : colors.text,
+                                            borderColor: colors.border
+                                        }
+                                    ]}
                                 />
                             </View>
 
                             <View style={styles.inputGroup}>
                                 <Text style={[styles.label, { color: colors.text }]}>Challenges</Text>
                                 <TextInput
-                                    style={[styles.textArea, { backgroundColor: colors.card, color: colors.text, borderColor: colors.border }]}
                                     placeholder="Challenges..."
                                     multiline
                                     value={challenges}
                                     onChangeText={setChallenges}
                                     editable={!externalUserId && !loading}
+                                    selectTextOnFocus={!externalUserId}
+                                    style={[
+                                        styles.textArea,
+                                        {
+                                            backgroundColor: !!externalUserId ? colors.background : colors.card,
+                                            color: !!externalUserId ? colors.textSecondary : colors.text,
+                                            borderColor: colors.border
+                                        }
+                                    ]}
                                 />
                             </View>
 
@@ -517,11 +593,11 @@ const styles = StyleSheet.create({
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1 },
     backButton: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
     headerTitle: { fontSize: 18, fontWeight: '700' },
-    modeToggleContainer: { flexDirection: 'row', backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+    modeToggleContainer: { flexDirection: 'row', borderBottomWidth: 1 },
     modeTab: { flex: 1, paddingVertical: 14, alignItems: 'center' },
     modeTabText: { fontSize: 14, fontWeight: '700' },
     centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 40 },
-    monthSelector: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 20, backgroundColor: '#fff' },
+    monthSelector: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 20 },
     monthLabel: { fontSize: 16, fontWeight: '700' },
     staffListContent: { padding: 16 },
     staffCard: { flexDirection: 'row', alignItems: 'center', padding: 16, borderRadius: 16, borderWidth: 1, marginBottom: 12, elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 4 },
