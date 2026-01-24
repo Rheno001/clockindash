@@ -1,6 +1,6 @@
 import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useTheme } from '@/contexts/ThemeContext';
-import { submitDailyLog } from '@/services/api';
+import { getMonthlyAppraisals, submitDailyLog } from '@/services/api';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
@@ -13,6 +13,7 @@ export default function DailyAppraisalScreen() {
     const [achievements, setAchievements] = useState('');
     const [challenges, setChallenges] = useState('');
     const [loading, setLoading] = useState(false);
+    const [fetchingToday, setFetchingToday] = useState(true);
 
     // Custom Alert State
     const [alertVisible, setAlertVisible] = useState(false);
@@ -27,6 +28,35 @@ export default function DailyAppraisalScreen() {
         setAlertType(type);
         setOnAlertConfirm(() => onConfirm);
         setAlertVisible(true);
+    };
+
+    React.useEffect(() => {
+        fetchTodayLog();
+    }, []);
+
+    const fetchTodayLog = async () => {
+        try {
+            setFetchingToday(true);
+            const today = new Date();
+            const response = await getMonthlyAppraisals({
+                month: today.getMonth() + 1,
+                year: today.getFullYear()
+            }) as any;
+
+            const resData = response.data?.data || response.data;
+            if (resData && resData.logs) {
+                const todayStr = today.toISOString().split('T')[0];
+                const todayLog = resData.logs.find((l: any) => l.date === todayStr);
+                if (todayLog) {
+                    setAchievements(todayLog.achievements || '');
+                    setChallenges(todayLog.challenges || '');
+                }
+            }
+        } catch (error) {
+            console.error("Error fetching today's log:", error);
+        } finally {
+            setFetchingToday(false);
+        }
     };
 
     const handleSubmit = async () => {
@@ -72,78 +102,84 @@ export default function DailyAppraisalScreen() {
                 <View style={{ width: 40 }} />
             </View>
 
-            <KeyboardAvoidingView
-                behavior={Platform.OS === "ios" ? "padding" : "height"}
-                style={{ flex: 1 }}
-            >
-                <ScrollView contentContainerStyle={styles.scrollContent}>
-                    <View style={styles.infoCard}>
-                        <Ionicons name="information-circle" size={24} color={colors.primary} />
-                        <Text style={[styles.infoText, { color: colors.textSecondary }]}>
-                            Use this form to record your daily achievements and any challenges you faced today. This helps track your progress and provides visibility to your manager.
-                        </Text>
-                    </View>
+            {fetchingToday ? (
+                <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="large" color={colors.primary} />
+                </View>
+            ) : (
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === "ios" ? "padding" : "height"}
+                    style={{ flex: 1 }}
+                >
+                    <ScrollView contentContainerStyle={styles.scrollContent}>
+                        <View style={styles.infoCard}>
+                            <Ionicons name="information-circle" size={24} color={colors.primary} />
+                            <Text style={[styles.infoText, { color: colors.textSecondary }]}>
+                                Use this form to record your daily achievements and any challenges you faced today. This helps track your progress and provides visibility to your manager.
+                            </Text>
+                        </View>
 
-                    <View style={styles.inputGroup}>
-                        <Text style={[styles.label, { color: colors.text }]}>Achievements</Text>
-                        <Text style={[styles.subLabel, { color: colors.textSecondary }]}>What did you accomplish today?</Text>
-                        <TextInput
-                            style={[
-                                styles.textArea,
-                                {
-                                    backgroundColor: colors.card,
-                                    color: colors.text,
-                                    borderColor: colors.border
-                                }
-                            ]}
-                            placeholder="e.g. Completed the dashboard UI, Fixed 3 bugs in the auth flow..."
-                            placeholderTextColor={colors.textSecondary + '70'}
-                            multiline
-                            numberOfLines={6}
-                            textAlignVertical="top"
-                            value={achievements}
-                            onChangeText={setAchievements}
-                        />
-                    </View>
+                        <View style={styles.inputGroup}>
+                            <Text style={[styles.label, { color: colors.text }]}>Achievements</Text>
+                            <Text style={[styles.subLabel, { color: colors.textSecondary }]}>What did you accomplish today?</Text>
+                            <TextInput
+                                style={[
+                                    styles.textArea,
+                                    {
+                                        backgroundColor: colors.card,
+                                        color: colors.text,
+                                        borderColor: colors.border
+                                    }
+                                ]}
+                                placeholder="e.g. Completed the dashboard UI, Fixed 3 bugs in the auth flow..."
+                                placeholderTextColor={colors.textSecondary + '70'}
+                                multiline
+                                numberOfLines={6}
+                                textAlignVertical="top"
+                                value={achievements}
+                                onChangeText={setAchievements}
+                            />
+                        </View>
 
-                    <View style={styles.inputGroup}>
-                        <Text style={[styles.label, { color: colors.text }]}>Challenges</Text>
-                        <Text style={[styles.subLabel, { color: colors.textSecondary }]}>Any blockers or difficulties?</Text>
-                        <TextInput
-                            style={[
-                                styles.textArea,
-                                {
-                                    backgroundColor: colors.card,
-                                    color: colors.text,
-                                    borderColor: colors.border
-                                }
-                            ]}
-                            placeholder="e.g. Slow API response times, Difficulty understanding the legacy CSS..."
-                            placeholderTextColor={colors.textSecondary + '70'}
-                            multiline
-                            numberOfLines={4}
-                            textAlignVertical="top"
-                            value={challenges}
-                            onChangeText={setChallenges}
-                        />
-                    </View>
+                        <View style={styles.inputGroup}>
+                            <Text style={[styles.label, { color: colors.text }]}>Challenges</Text>
+                            <Text style={[styles.subLabel, { color: colors.textSecondary }]}>Any blockers or difficulties?</Text>
+                            <TextInput
+                                style={[
+                                    styles.textArea,
+                                    {
+                                        backgroundColor: colors.card,
+                                        color: colors.text,
+                                        borderColor: colors.border
+                                    }
+                                ]}
+                                placeholder="e.g. Slow API response times, Difficulty understanding the legacy CSS..."
+                                placeholderTextColor={colors.textSecondary + '70'}
+                                multiline
+                                numberOfLines={4}
+                                textAlignVertical="top"
+                                value={challenges}
+                                onChangeText={setChallenges}
+                            />
+                        </View>
 
-                    <TouchableOpacity
-                        style={[styles.submitButton, { backgroundColor: colors.primary }]}
-                        onPress={handleSubmit}
-                        disabled={loading}
-                    >
-                        {loading ? (
-                            <ActivityIndicator color="#fff" />
-                        ) : (
-                            <>
-                                <Text style={styles.submitButtonText}>Submit Today's Log</Text>
-                                <Ionicons name="send" size={18} color="#fff" style={{ marginLeft: 8 }} />
-                            </>
-                        )}
-                    </TouchableOpacity>
-                </ScrollView>
-            </KeyboardAvoidingView>
+                        <TouchableOpacity
+                            style={[styles.submitButton, { backgroundColor: colors.primary }]}
+                            onPress={handleSubmit}
+                            disabled={loading}
+                        >
+                            {loading ? (
+                                <ActivityIndicator color="#fff" />
+                            ) : (
+                                <>
+                                    <Text style={styles.submitButtonText}>Submit Today's Log</Text>
+                                    <Ionicons name="send" size={18} color="#fff" style={{ marginLeft: 8 }} />
+                                </>
+                            )}
+                        </TouchableOpacity>
+                    </ScrollView>
+                </KeyboardAvoidingView>
+            )}
 
             <CustomAlert
                 visible={alertVisible}
@@ -163,6 +199,11 @@ export default function DailyAppraisalScreen() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
+    },
+    loadingContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     header: {
         flexDirection: 'row',

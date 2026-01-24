@@ -62,6 +62,9 @@ export const submitDailyLog = (payload: { achievements: string; challenges: stri
 export const getMonthlyAppraisals = (params: { userId?: string; month: number; year: number }) =>
   api.get("/api/appraisals/monthly", { params });
 
+export const getStaffAppraisals = (params: { month: number; year: number }) =>
+  api.get("/api/appraisals/staff", { params });
+
 // Add response interceptor for debugging
 api.interceptors.response.use(response => {
   console.log(`[API Response] ${response.status} from ${response.config.url}`);

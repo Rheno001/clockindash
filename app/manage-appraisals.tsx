@@ -1,26 +1,56 @@
 import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { getMonthlyAppraisals } from '@/services/api';
-import { Ionicons } from '@expo/vector-icons';
+import { getAllUsers, getMonthlyAppraisals, submitDailyLog } from '@/services/api';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
+import * as ExpoFileSystem from 'expo-file-system';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import * as ExpoSharing from 'expo-sharing';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+    ActivityIndicator,
+    FlatList,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import { Calendar } from 'react-native-calendars';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as XLSX from 'xlsx';
+
+type ViewMode = 'MY_HISTORY' | 'STAFF_LIST';
 
 export default function ManageAppraisalsScreen() {
     const router = useRouter();
     const params = useLocalSearchParams();
-    const userId = params.userId as string | undefined;
-    const userName = params.userName as string | undefined;
+    const externalUserId = params.userId as string | undefined;
+    const externalUserName = params.userName as string | undefined;
 
     const { userRole } = useAuth();
     const { colors, actualTheme } = useTheme();
+
+    const isManagement = userRole && ['ADMIN', 'CEO', 'DEPARTMENTAL_HEAD', 'ME_QC'].includes(userRole);
+
+    // AI/UI State
+    const [viewMode, setViewMode] = useState<ViewMode>(externalUserId ? 'MY_HISTORY' : (isManagement ? 'STAFF_LIST' : 'MY_HISTORY'));
     const [loading, setLoading] = useState(false);
+    const [isSubmitting, setIsSubmitting] = useState(false);
     const [logs, setLogs] = useState<any[]>([]);
-    const [summary, setSummary] = useState<any>(null);
-    const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
-    const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+    const [staffList, setStaffList] = useState<any[]>([]);
+    const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+    const [currentMonth, setCurrentMonth] = useState(new Date());
+
+    // Form State
+    const [achievements, setAchievements] = useState('');
+    const [challenges, setChallenges] = useState('');
+    const [logExists, setLogExists] = useState(false);
 
     // Custom Alert State
     const [alertVisible, setAlertVisible] = useState(false);
@@ -35,273 +65,490 @@ export default function ManageAppraisalsScreen() {
         setAlertVisible(true);
     };
 
-    useEffect(() => {
-        fetchReports();
-    }, [selectedMonth, selectedYear]);
-
-    const fetchReports = async () => {
+    const fetchMyHistory = async () => {
         try {
             setLoading(true);
+            const month = currentMonth.getMonth() + 1;
+            const year = currentMonth.getFullYear();
+
             const response = await getMonthlyAppraisals({
-                userId: userId,
-                month: selectedMonth,
-                year: selectedYear
+                userId: externalUserId,
+                month: month,
+                year: year
             }) as any;
 
             const resData = response.data?.data || response.data;
             if (resData) {
                 setLogs(resData.logs || []);
-                setSummary({
-                    user: resData.user,
-                    totalLogs: resData.totalLogs
-                });
             }
         } catch (error: any) {
-            console.error("Failed to fetch reports:", error);
-            const msg = error?.response?.data?.message || "Failed to load reports.";
-            showAlert("Error", msg, "error");
+            console.error("Failed to fetch my history:", error);
+            showAlert("Error", "Failed to load appraisal history.", "error");
         } finally {
             setLoading(false);
         }
     };
 
-    const months = [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December"
-    ];
+    const fetchStaffList = async () => {
+        try {
+            setLoading(true);
+            const month = currentMonth.getMonth() + 1;
+            const year = currentMonth.getFullYear();
 
-    const renderLogItem = ({ item }: { item: any }) => (
-        <View style={[styles.logCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={styles.logHeader}>
-                <View style={[styles.dateBadge, { backgroundColor: colors.primary + '15' }]}>
-                    <Text style={[styles.dateText, { color: colors.primary }]}>{item.date}</Text>
+            // First, get all users from the system
+            const usersResponse = await getAllUsers() as any;
+            const allUsers = usersResponse.data?.data || usersResponse.data || [];
+
+            // Then, fetch monthly appraisals for each user to get submission counts
+            const staffWithSubmissions = await Promise.all(
+                allUsers.map(async (user: any) => {
+                    try {
+                        const appraisalResponse = await getMonthlyAppraisals({
+                            userId: user.id,
+                            month: month,
+                            year: year
+                        }) as any;
+
+                        const resData = appraisalResponse.data?.data || appraisalResponse.data;
+                        const submissionCount = resData?.logs?.length || resData?.totalLogs || 0;
+
+                        return {
+                            userId: user.id,
+                            id: user.id,
+                            name: user.name,
+                            email: user.email,
+                            role: user.role,
+                            submissionCount: submissionCount
+                        };
+                    } catch (error) {
+                        // If fetching appraisals fails for a user, return them with 0 submissions
+                        return {
+                            userId: user.id,
+                            id: user.id,
+                            name: user.name,
+                            email: user.email,
+                            role: user.role,
+                            submissionCount: 0
+                        };
+                    }
+                })
+            );
+
+            setStaffList(staffWithSubmissions);
+        } catch (error: any) {
+            console.error("Failed to fetch staff list:", error);
+            showAlert("Error", "Failed to load staff list.", "error");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (viewMode === 'MY_HISTORY') {
+            fetchMyHistory();
+        } else {
+            fetchStaffList();
+        }
+    }, [currentMonth, viewMode]);
+
+    // Update form when date changes
+    useEffect(() => {
+        if (viewMode === 'MY_HISTORY') {
+            const existingLog = logs.find(log => log.date === selectedDate);
+            if (existingLog) {
+                setAchievements(existingLog.achievements || '');
+                setChallenges(existingLog.challenges || '');
+                setLogExists(true);
+            } else {
+                setAchievements('');
+                setChallenges('');
+                setLogExists(false);
+            }
+        }
+    }, [selectedDate, logs, viewMode]);
+
+    const exportToExcel = async () => {
+        try {
+            if (logs.length === 0) {
+                showAlert("No Data", "There are no appraisals to export for this month.", "warning");
+                return;
+            }
+
+            const data = logs.map(log => ({
+                Date: log.date,
+                Achievements: log.achievements,
+                Challenges: log.challenges
+            }));
+
+            const ws = XLSX.utils.json_to_sheet(data);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Appraisals");
+
+            const wbout = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+            const uri = ExpoFileSystem.documentDirectory + `Appraisals_${currentMonth.getFullYear()}_${currentMonth.getMonth() + 1}.xlsx`;
+
+            await ExpoFileSystem.writeAsStringAsync(uri, wbout, {
+                encoding: ExpoFileSystem.EncodingType.Base64
+            });
+
+            await ExpoSharing.shareAsync(uri, {
+                mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                dialogTitle: 'Export Appraisals to Excel'
+            });
+
+        } catch (error) {
+            console.error("Export Excel Error:", error);
+            showAlert("Export Failed", "Failed to export to Excel.", "error");
+        }
+    };
+
+    const exportToWord = async () => {
+        try {
+            if (logs.length === 0) {
+                showAlert("No Data", "There are no appraisals to export for this month.", "warning");
+                return;
+            }
+
+            const children = [];
+            children.push(new Paragraph({
+                text: `Appraisals for ${currentMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}`,
+                heading: HeadingLevel.TITLE,
+            }));
+
+            logs.forEach(log => {
+                children.push(new Paragraph({
+                    text: `Date: ${log.date}`,
+                    heading: HeadingLevel.HEADING_2,
+                    spacing: { before: 400 }
+                }));
+                children.push(new Paragraph({
+                    children: [
+                        new TextRun({ text: "Achievements:", bold: true }),
+                    ]
+                }));
+                children.push(new Paragraph({
+                    text: log.achievements
+                }));
+                children.push(new Paragraph({
+                    children: [
+                        new TextRun({ text: "Challenges:", bold: true }),
+                    ]
+                }));
+                children.push(new Paragraph({
+                    text: log.challenges
+                }));
+            });
+
+            const doc = new Document({
+                sections: [{
+                    properties: {},
+                    children: children,
+                }],
+            });
+
+            const base64 = await Packer.toBase64String(doc);
+            const uri = ExpoFileSystem.documentDirectory + `Appraisals_${currentMonth.getFullYear()}_${currentMonth.getMonth() + 1}.docx`;
+
+            await ExpoFileSystem.writeAsStringAsync(uri, base64, {
+                encoding: ExpoFileSystem.EncodingType.Base64
+            });
+
+            await ExpoSharing.shareAsync(uri, {
+                mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                dialogTitle: 'Export Appraisals to Word'
+            });
+
+        } catch (error) {
+            console.error("Export Word Error:", error);
+            showAlert("Export Failed", "Failed to export to Word.", "error");
+        }
+    };
+
+    const handleSubmit = async () => {
+        if (!achievements.trim() || !challenges.trim()) {
+            showAlert("Required Info", "Please fill in both fields.", "warning");
+            return;
+        }
+
+        try {
+            setIsSubmitting(true);
+            await submitDailyLog({
+                achievements: achievements.trim(),
+                challenges: challenges.trim(),
+                date: selectedDate
+            });
+
+            showAlert("Success", "Daily appraisal saved.", "success");
+            fetchMyHistory();
+        } catch (error: any) {
+            console.error("Failed to submit:", error);
+            showAlert("Error", "Failed to save appraisal.", "error");
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const markedDates = useMemo(() => {
+        const marks: any = {};
+        logs.forEach(log => {
+            marks[log.date] = { marked: true, dotColor: colors.primary };
+        });
+        marks[selectedDate] = { ...marks[selectedDate], selected: true, selectedColor: colors.primary };
+        return marks;
+    }, [logs, selectedDate, colors.primary]);
+
+    const renderStaffItem = ({ item }: { item: any }) => (
+        <TouchableOpacity
+            style={[styles.staffCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+            onPress={() => {
+                router.push({
+                    pathname: "/manage-appraisals",
+                    params: { userId: item.userId || item.id, userName: item.name }
+                });
+            }}
+        >
+            <View style={[styles.staffAvatar, { backgroundColor: colors.primary + '20' }]}>
+                <Text style={[styles.staffAvatarText, { color: colors.primary }]}>
+                    {(item.name || 'U').charAt(0).toUpperCase()}
+                </Text>
+            </View>
+            <View style={styles.staffInfo}>
+                <Text style={[styles.staffName, { color: colors.text }]}>{item.name}</Text>
+                <Text style={[styles.staffRole, { color: colors.textSecondary }]}>
+                    {item.role || 'Staff Member'}
+                </Text>
+            </View>
+            <View style={styles.submissionStats}>
+                <View style={[styles.statBadge, { backgroundColor: item.submissionCount > 0 ? '#d1fae5' : colors.border + '20' }]}>
+                    <Text style={[styles.statBadgeText, { color: item.submissionCount > 0 ? '#065f46' : colors.textSecondary }]}>
+                        {item.submissionCount || 0} Logs
+                    </Text>
                 </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
             </View>
-
-            <View style={styles.logContent}>
-                <Text style={[styles.contentLabel, { color: colors.primary }]}>ACHIEVEMENTS</Text>
-                <Text style={[styles.contentText, { color: colors.text }]}>{item.achievements}</Text>
-
-                <View style={styles.divider} />
-
-                <Text style={[styles.contentLabel, { color: '#dc2626' }]}>CHALLENGES</Text>
-                <Text style={[styles.contentText, { color: colors.text }]}>{item.challenges}</Text>
-            </View>
-        </View>
+        </TouchableOpacity>
     );
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
             <StatusBar barStyle={actualTheme === 'dark' ? 'light-content' : 'dark-content'} />
 
+            {/* Header */}
             <View style={[styles.header, { borderBottomColor: colors.border }]}>
                 <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
                     <Ionicons name="arrow-back" size={24} color={colors.text} />
                 </TouchableOpacity>
                 <Text style={[styles.headerTitle, { color: colors.text }]}>
-                    {userName ? `${userName}'s Reports` : 'Monthly Reports'}
+                    {externalUserName ? `${externalUserName}'s History` : (viewMode === 'STAFF_LIST' ? 'Staff Appraisals' : 'My History')}
                 </Text>
-                <TouchableOpacity onPress={fetchReports} style={styles.backButton}>
+                <TouchableOpacity onPress={() => viewMode === 'STAFF_LIST' ? fetchStaffList() : fetchMyHistory()} style={styles.backButton}>
                     <Ionicons name="refresh" size={20} color={colors.primary} />
                 </TouchableOpacity>
             </View>
 
-            <View style={styles.filterSection}>
-                <FlatList
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    data={months}
-                    keyExtractor={(item) => item}
-                    contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12 }}
-                    renderItem={({ item, index }) => (
-                        <TouchableOpacity
-                            onPress={() => setSelectedMonth(index + 1)}
-                            style={[
-                                styles.monthTab,
-                                {
-                                    backgroundColor: selectedMonth === index + 1 ? colors.primary : colors.card,
-                                    borderColor: colors.border
-                                }
-                            ]}
-                        >
-                            <Text style={[
-                                styles.monthTabText,
-                                { color: selectedMonth === index + 1 ? '#fff' : colors.text }
-                            ]}>
-                                {item}
-                            </Text>
-                        </TouchableOpacity>
-                    )}
-                />
-            </View>
-
-            {loading ? (
-                <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color={colors.primary} />
-                    <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Fetching reports...</Text>
+            {/* View Mode Toggle (for Managers only if not viewing a specific user) */}
+            {isManagement && !externalUserId && (
+                <View style={styles.modeToggleContainer}>
+                    <TouchableOpacity
+                        style={[styles.modeTab, viewMode === 'STAFF_LIST' && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
+                        onPress={() => setViewMode('STAFF_LIST')}
+                    >
+                        <Text style={[styles.modeTabText, { color: viewMode === 'STAFF_LIST' ? colors.primary : colors.textSecondary }]}>Staff List</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                        style={[styles.modeTab, viewMode === 'MY_HISTORY' && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
+                        onPress={() => setViewMode('MY_HISTORY')}
+                    >
+                        <Text style={[styles.modeTabText, { color: viewMode === 'MY_HISTORY' ? colors.primary : colors.textSecondary }]}>My History</Text>
+                    </TouchableOpacity>
                 </View>
-            ) : (
-                <FlatList
-                    data={logs}
-                    keyExtractor={(item, index) => index.toString()}
-                    renderItem={renderLogItem}
-                    contentContainerStyle={styles.listContent}
-                    ListHeaderComponent={() => (
-                        <View style={[styles.summaryHeader, { backgroundColor: colors.primary + '05' }]}>
-                            <View style={styles.summaryInfo}>
-                                <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>MONTHLY OVERVIEW</Text>
-                                <Text style={[styles.summaryTitle, { color: colors.text }]}>
-                                    {months[selectedMonth - 1]} {selectedYear}
-                                </Text>
-                            </View>
-                            <View style={[styles.summaryBadge, { backgroundColor: colors.primary }]}>
-                                <Text style={styles.summaryBadgeText}>{summary?.totalLogs || 0} Logs</Text>
-                            </View>
-                        </View>
-                    )}
-                    ListEmptyComponent={() => (
-                        <View style={styles.emptyState}>
-                            <Ionicons name="document-text-outline" size={64} color={colors.border} />
-                            <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No logs found for this month.</Text>
-                        </View>
-                    )}
-                />
             )}
 
-            <CustomAlert
-                visible={alertVisible}
-                title={alertTitle}
-                message={alertMessage}
-                type={alertType}
-                onClose={() => setAlertVisible(false)}
-            />
+            {viewMode === 'STAFF_LIST' ? (
+                <View style={{ flex: 1 }}>
+                    {/* Month Selector for Staff List */}
+                    <View style={styles.monthSelector}>
+                        <TouchableOpacity onPress={() => {
+                            const prev = new Date(currentMonth);
+                            prev.setMonth(prev.getMonth() - 1);
+                            setCurrentMonth(prev);
+                        }}>
+                            <Ionicons name="chevron-back" size={24} color={colors.primary} />
+                        </TouchableOpacity>
+                        <Text style={[styles.monthLabel, { color: colors.text }]}>
+                            {currentMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}
+                        </Text>
+                        <TouchableOpacity onPress={() => {
+                            const next = new Date(currentMonth);
+                            next.setMonth(next.getMonth() + 1);
+                            setCurrentMonth(next);
+                        }}>
+                            <Ionicons name="chevron-forward" size={24} color={colors.primary} />
+                        </TouchableOpacity>
+                    </View>
+
+                    {loading ? (
+                        <View style={styles.centered}>
+                            <ActivityIndicator size="large" color={colors.primary} />
+                        </View>
+                    ) : (
+                        <FlatList
+                            data={staffList}
+                            keyExtractor={(item, index) => (item.userId || item.id || index).toString()}
+                            renderItem={renderStaffItem}
+                            contentContainerStyle={styles.staffListContent}
+                            ListEmptyComponent={() => (
+                                <View style={styles.centered}>
+                                    <MaterialCommunityIcons name="account-search-outline" size={60} color={colors.border} />
+                                    <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No staff submissions found.</Text>
+                                </View>
+                            )}
+                        />
+                    )}
+                </View>
+            ) : (
+                <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
+                    <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+                        {/* Export Buttons */}
+                        <View style={styles.exportContainer}>
+                            <TouchableOpacity style={[styles.exportButton, { backgroundColor: '#107c41' }]} onPress={exportToExcel}>
+                                <MaterialCommunityIcons name="microsoft-excel" size={20} color="#fff" />
+                                <Text style={styles.exportButtonText}>Excel</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity style={[styles.exportButton, { backgroundColor: '#2b579a' }]} onPress={exportToWord}>
+                                <MaterialCommunityIcons name="file-word" size={20} color="#fff" />
+                                <Text style={styles.exportButtonText}>Word</Text>
+                            </TouchableOpacity>
+                        </View>
+                        {/* Calendar */}
+                        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                            <Calendar
+                                current={selectedDate}
+                                onDayPress={(day: any) => setSelectedDate(day.dateString)}
+                                onMonthChange={(month: any) => {
+                                    setCurrentMonth(new Date(month.year, month.month - 1));
+                                }}
+                                markedDates={markedDates}
+                                theme={{
+                                    backgroundColor: colors.card,
+                                    calendarBackground: colors.card,
+                                    textSectionTitleColor: colors.textSecondary,
+                                    selectedDayBackgroundColor: colors.primary,
+                                    selectedDayTextColor: '#ffffff',
+                                    todayTextColor: colors.primary,
+                                    dayTextColor: colors.text,
+                                    textDisabledColor: colors.textSecondary + '40',
+                                    dotColor: colors.primary,
+                                    selectedDotColor: '#ffffff',
+                                    arrowColor: colors.primary,
+                                    monthTextColor: colors.text,
+                                    indicatorColor: colors.primary,
+                                    textDayFontWeight: '500',
+                                    textMonthFontWeight: 'bold',
+                                    textDayHeaderFontWeight: '600',
+                                }}
+                            />
+                        </View>
+
+                        {/* Date Info */}
+                        <View style={styles.dateHeader}>
+                            <View style={[styles.dateIconBox, { backgroundColor: colors.primary + '15' }]}>
+                                <Ionicons name="calendar" size={20} color={colors.primary} />
+                            </View>
+                            <Text style={[styles.dateHeaderText, { color: colors.text }]}>
+                                {new Date(selectedDate).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                            </Text>
+                        </View>
+
+                        {/* Form */}
+                        <View style={[styles.formContainer, !!externalUserId && { opacity: 0.8 }]}>
+                            <View style={styles.inputGroup}>
+                                <View style={styles.labelRow}>
+                                    <Text style={[styles.label, { color: colors.text }]}>Achievements</Text>
+                                    {logExists && (
+                                        <View style={[styles.statusBadge, { backgroundColor: '#d1fae5' }]}>
+                                            <Text style={styles.statusBadgeText}>Submitted</Text>
+                                        </View>
+                                    )}
+                                </View>
+                                <TextInput
+                                    style={[styles.textArea, { backgroundColor: colors.card, color: colors.text, borderColor: colors.border }]}
+                                    placeholder="Achievements..."
+                                    multiline
+                                    value={achievements}
+                                    onChangeText={setAchievements}
+                                    editable={!externalUserId && !loading}
+                                />
+                            </View>
+
+                            <View style={styles.inputGroup}>
+                                <Text style={[styles.label, { color: colors.text }]}>Challenges</Text>
+                                <TextInput
+                                    style={[styles.textArea, { backgroundColor: colors.card, color: colors.text, borderColor: colors.border }]}
+                                    placeholder="Challenges..."
+                                    multiline
+                                    value={challenges}
+                                    onChangeText={setChallenges}
+                                    editable={!externalUserId && !loading}
+                                />
+                            </View>
+
+                            {!externalUserId && (
+                                <TouchableOpacity
+                                    style={[styles.submitButton, { backgroundColor: colors.primary }, isSubmitting && { opacity: 0.7 }]}
+                                    onPress={handleSubmit}
+                                    disabled={isSubmitting || loading}
+                                >
+                                    {isSubmitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitButtonText}>{logExists ? 'Update' : 'Submit'}</Text>}
+                                </TouchableOpacity>
+                            )}
+                        </View>
+                    </ScrollView>
+                </KeyboardAvoidingView>
+            )}
+
+            <CustomAlert visible={alertVisible} title={alertTitle} message={alertMessage} type={alertType} onClose={() => setAlertVisible(false)} />
         </SafeAreaView>
     );
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 16,
-        paddingVertical: 12,
-        borderBottomWidth: 1,
-    },
-    backButton: {
-        width: 40,
-        height: 40,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    headerTitle: {
-        fontSize: 18,
-        fontWeight: '700',
-    },
-    filterSection: {
-        borderBottomWidth: 1,
-        borderBottomColor: '#f3f4f6',
-    },
-    monthTab: {
-        paddingHorizontal: 16,
-        paddingVertical: 8,
-        borderRadius: 20,
-        marginRight: 8,
-        borderWidth: 1,
-    },
-    monthTabText: {
-        fontSize: 14,
-        fontWeight: '600',
-    },
-    listContent: {
-        padding: 16,
-    },
-    summaryHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: 20,
-        borderRadius: 16,
-        marginBottom: 20,
-    },
-    summaryLabel: {
-        fontSize: 11,
-        fontWeight: '700',
-        letterSpacing: 1,
-    },
-    summaryTitle: {
-        fontSize: 20,
-        fontWeight: '700',
-        marginTop: 4,
-    },
-    summaryBadge: {
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 12,
-    },
-    summaryBadgeText: {
-        color: '#fff',
-        fontSize: 12,
-        fontWeight: '700',
-    },
-    logCard: {
-        borderRadius: 16,
-        padding: 16,
-        marginBottom: 16,
-        borderWidth: 1,
-    },
-    logHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginBottom: 12,
-    },
-    dateBadge: {
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 6,
-    },
-    dateText: {
-        fontSize: 12,
-        fontWeight: '700',
-    },
-    logContent: {
-    },
-    contentLabel: {
-        fontSize: 10,
-        fontWeight: '800',
-        letterSpacing: 0.5,
-        marginBottom: 6,
-    },
-    contentText: {
-        fontSize: 14,
-        lineHeight: 20,
-        marginBottom: 12,
-    },
-    divider: {
-        height: 1,
-        backgroundColor: '#f3f4f6',
-        marginVertical: 12,
-    },
-    loadingContainer: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    loadingText: {
-        marginTop: 12,
-        fontSize: 15,
-    },
-    emptyState: {
-        padding: 60,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    emptyText: {
-        marginTop: 16,
-        fontSize: 16,
-        textAlign: 'center',
-    }
+    container: { flex: 1 },
+    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1 },
+    backButton: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
+    headerTitle: { fontSize: 18, fontWeight: '700' },
+    modeToggleContainer: { flexDirection: 'row', backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+    modeTab: { flex: 1, paddingVertical: 14, alignItems: 'center' },
+    modeTabText: { fontSize: 14, fontWeight: '700' },
+    centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 40 },
+    monthSelector: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 20, backgroundColor: '#fff' },
+    monthLabel: { fontSize: 16, fontWeight: '700' },
+    staffListContent: { padding: 16 },
+    staffCard: { flexDirection: 'row', alignItems: 'center', padding: 16, borderRadius: 16, borderWidth: 1, marginBottom: 12, elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 4 },
+    staffAvatar: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', marginRight: 14 },
+    staffAvatarText: { fontSize: 18, fontWeight: 'bold' },
+    staffInfo: { flex: 1 },
+    staffName: { fontSize: 15, fontWeight: '700' },
+    staffRole: { fontSize: 12 },
+    submissionStats: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    statBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
+    statBadgeText: { fontSize: 11, fontWeight: '700' },
+    scrollContent: { padding: 16 },
+    card: { borderRadius: 16, overflow: 'hidden', borderWidth: 1, marginBottom: 20 },
+    dateHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
+    dateIconBox: { width: 36, height: 36, borderRadius: 10, justifyContent: 'center', alignItems: 'center', marginRight: 12 },
+    dateHeaderText: { fontSize: 16, fontWeight: '700' },
+    formContainer: { gap: 16 },
+    inputGroup: { marginBottom: 8 },
+    labelRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
+    label: { fontSize: 14, fontWeight: '700' },
+    statusBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
+    statusBadgeText: { fontSize: 10, fontWeight: '700' },
+    textArea: { borderRadius: 12, padding: 14, fontSize: 14, borderWidth: 1, minHeight: 100 },
+    submitButton: { borderRadius: 12, height: 52, justifyContent: 'center', alignItems: 'center', marginTop: 10, marginBottom: 30 },
+    submitButtonText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+    emptyText: { marginTop: 12, fontSize: 14, textAlign: 'center' },
+    exportContainer: { flexDirection: 'row', gap: 10, marginBottom: 15 },
+    exportButton: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 16, borderRadius: 8, gap: 6 },
+    exportButtonText: { color: '#fff', fontWeight: '600', fontSize: 14 }
 });
