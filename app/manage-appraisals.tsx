@@ -37,12 +37,11 @@ export default function ManageAppraisalsScreen() {
     const { userRole } = useAuth();
     const { colors, actualTheme } = useTheme();
 
-    const isManagement = userRole && ['ADMIN', 'CEO', 'DEPARTMENTAL_HEAD', 'ME_QC'].includes(userRole);
+    const isManagement = userRole && ['ADMIN', 'CEO', 'DEPARTMENT_HEAD', 'ME_QC', 'HOD'].includes(userRole);
 
     // AI/UI State
     const [viewMode, setViewMode] = useState<ViewMode>(
-        params.mode === 'submit' ? 'SUBMIT' :
-            (externalUserId ? 'HISTORY' : (isManagement ? 'STAFF_LIST' : 'SUBMIT'))
+        (externalUserId || !isManagement) ? 'HISTORY' : 'STAFF_LIST'
     );
     const [loading, setLoading] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -149,7 +148,7 @@ export default function ManageAppraisalsScreen() {
     };
 
     useEffect(() => {
-        if (viewMode === 'HISTORY' || viewMode === 'SUBMIT') {
+        if (viewMode === 'HISTORY') {
             fetchMyHistory();
         } else if (viewMode === 'STAFF_LIST') {
             fetchStaffList();
@@ -183,8 +182,8 @@ export default function ManageAppraisalsScreen() {
 
     // Update form when date changes
     useEffect(() => {
-        if (viewMode === 'HISTORY' || viewMode === 'SUBMIT') {
-            const dateToSearch = viewMode === 'SUBMIT' ? new Date().toISOString().split('T')[0] : selectedDate;
+        if (viewMode === 'HISTORY') {
+            const dateToSearch = selectedDate;
             const existingLog = logs.find(log => log.date === dateToSearch);
             if (existingLog) {
                 setAchievements(existingLog.achievements || '');
@@ -200,34 +199,199 @@ export default function ManageAppraisalsScreen() {
 
     const exportToExcel = async () => {
         try {
-            if (logs.length === 0) {
-                showAlert("No Data", "There are no appraisals to export for this month.", "warning");
-                return;
+            // Calculate all days in the current month
+            const year = currentMonth.getFullYear();
+            const month = currentMonth.getMonth();
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+            // Build data rows for each day of the month
+            const tableData = [];
+
+            for (let day = 1; day <= daysInMonth; day++) {
+                const dayStr = day < 10 ? `0${day}` : `${day}`;
+                const monthStr = (month + 1) < 10 ? `0${month + 1}` : `${month + 1}`;
+                const dateKey = `${year}-${monthStr}-${dayStr}`;
+
+                const currentDate = new Date(year, month, day);
+                const dayName = currentDate.toLocaleDateString('en-US', { weekday: 'long' });
+
+                // Find existing log for this date
+                const log = logs.find(l => l.date === dateKey);
+
+                // Separate achievements and challenges into their own columns
+                const achievements = log?.achievements || "";
+                const challenges = log?.challenges || "";
+
+                tableData.push([
+                    dayName,           // Day column
+                    day,               // Date column
+                    achievements,      // Achievements column
+                    challenges         // Challenges column
+                ]);
             }
 
-            const data = logs.map(log => ({
-                Date: log.date,
-                Achievements: log.achievements,
-                Challenges: log.challenges
-            }));
+            // Create a new workbook with cellStyles enabled
+            const wb = XLSX.utils.book_new();
+            wb.Props = {
+                Title: "TBG Monthly Timesheet",
+                Subject: "Employee Appraisal",
+                Author: userInfo?.name || "TBG",
+                CreatedDate: new Date()
+            };
 
-            // Create worksheet
-            const ws = XLSX.utils.json_to_sheet(data, { origin: "A5" } as any);
+            const ws = XLSX.utils.aoa_to_sheet([]);
 
-            // Add Header Info
+            // Add title with professional styling
             XLSX.utils.sheet_add_aoa(ws, [
-                ["Appraisal Report"],
-                ["Name:", userInfo?.name || "N/A"],
-                ["Department:", userInfo?.department || "N/A"],
-                ["Period:", currentMonth.toLocaleString('default', { month: 'long', year: 'numeric' })],
-                []
+                ["TBG Monthly Timesheet"]
             ], { origin: "A1" });
 
-            const wb = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(wb, ws, "Appraisals");
+            // Merge title cells for better appearance (A1:D1)
+            if (!ws['!merges']) ws['!merges'] = [];
+            ws['!merges'].push({ s: { r: 0, c: 0 }, e: { r: 0, c: 3 } });
 
-            const wbout = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
-            const uri = ExpoFileSystem.documentDirectory + `Appraisals_${currentMonth.getFullYear()}_${currentMonth.getMonth() + 1}.xlsx`;
+            // Add empty row for spacing
+            XLSX.utils.sheet_add_aoa(ws, [[""]], { origin: "A2" });
+
+            // Add header information (rows 3-5)
+            XLSX.utils.sheet_add_aoa(ws, [
+                ["Name:", userInfo?.name || "N/A"],
+                ["Designation:", userInfo?.department || "N/A"],
+                ["Month:", currentMonth.toLocaleString('en-US', { month: 'long', year: 'numeric' })]
+            ], { origin: "A3" });
+
+            // Add empty row for spacing
+            XLSX.utils.sheet_add_aoa(ws, [[""]], { origin: "A6" });
+
+            // Add table headers (row 7)
+            XLSX.utils.sheet_add_aoa(ws, [
+                ["Day", "Date", "Achievements", "Challenges"]
+            ], { origin: "A7" });
+
+            // Add table data starting from row 8
+            XLSX.utils.sheet_add_aoa(ws, tableData, { origin: "A8" });
+
+            // Set column widths for better readability
+            ws['!cols'] = [
+                { wch: 15 },  // Day - wider for full day names
+                { wch: 10 },  // Date
+                { wch: 55 },  // Achievements - wider for content
+                { wch: 55 }   // Challenges - wider for content
+            ];
+
+            // Initialize rows array
+            if (!ws['!rows']) ws['!rows'] = [];
+
+            // Style title (row 1)
+            const titleCell = 'A1';
+            if (!ws[titleCell]) ws[titleCell] = { t: 's', v: 'TBG Monthly Timesheet' };
+            ws[titleCell].s = {
+                font: { bold: true, sz: 18, color: { rgb: "FFFFFF" }, name: "Calibri" },
+                fill: { fgColor: { rgb: "4472C4" } },
+                alignment: { horizontal: "center", vertical: "center" }
+            };
+            ws['!rows'][0] = { hpt: 30 }; // Title row height
+
+            // Style header information section
+            const headerInfoCells = [
+                { cell: 'A3', label: true },
+                { cell: 'B3', label: false },
+                { cell: 'A4', label: true },
+                { cell: 'B4', label: false },
+                { cell: 'A5', label: true },
+                { cell: 'B5', label: false }
+            ];
+
+            headerInfoCells.forEach(({ cell, label }) => {
+                if (ws[cell]) {
+                    ws[cell].s = {
+                        font: {
+                            bold: label,
+                            sz: 11,
+                            name: "Calibri",
+                            color: { rgb: label ? "000000" : "404040" }
+                        },
+                        alignment: { horizontal: "left", vertical: "center" },
+                        fill: { fgColor: { rgb: "F8F9FA" } }
+                    };
+                }
+            });
+
+            // Style table headers (row 7)
+            for (let C = 0; C <= 3; C++) {
+                const cellRef = XLSX.utils.encode_cell({ r: 6, c: C });
+                if (!ws[cellRef]) ws[cellRef] = { t: 's', v: '' };
+                ws[cellRef].s = {
+                    font: { bold: true, sz: 12, color: { rgb: "FFFFFF" }, name: "Calibri" },
+                    fill: { fgColor: { rgb: "4472C4" } },
+                    alignment: { horizontal: "center", vertical: "center" },
+                    border: {
+                        top: { style: "medium", color: { rgb: "000000" } },
+                        bottom: { style: "medium", color: { rgb: "000000" } },
+                        left: { style: "thin", color: { rgb: "000000" } },
+                        right: { style: "thin", color: { rgb: "000000" } }
+                    }
+                };
+            }
+            ws['!rows'][6] = { hpt: 25 }; // Header row height
+
+            // Style data rows with borders and YELLOW WEEKEND HIGHLIGHTING
+            for (let R = 7; R < 7 + daysInMonth; R++) {
+                const dayCell = XLSX.utils.encode_cell({ r: R, c: 0 });
+                const dateCell = XLSX.utils.encode_cell({ r: R, c: 1 });
+                const achievementsCell = XLSX.utils.encode_cell({ r: R, c: 2 });
+                const challengesCell = XLSX.utils.encode_cell({ r: R, c: 3 });
+
+                // Check if this row is a weekend (Saturday or Sunday)
+                const dayValue = ws[dayCell]?.v;
+                const isWeekend = dayValue === 'Saturday' || dayValue === 'Sunday';
+
+                // YELLOW background for weekends, white for weekdays
+                const fillColor = isWeekend ? "FFFF00" : "FFFFFF";
+
+                // Apply styling to all cells in the row
+                [dayCell, dateCell, achievementsCell, challengesCell].forEach((cellRef, idx) => {
+                    if (!ws[cellRef]) ws[cellRef] = { t: 's', v: '' };
+
+                    ws[cellRef].s = {
+                        font: {
+                            sz: 11,
+                            name: "Calibri",
+                            bold: idx === 0, // Bold for day names
+                            color: { rgb: "000000" }
+                        },
+                        fill: { fgColor: { rgb: fillColor } },
+                        alignment: {
+                            horizontal: idx < 2 ? "center" : "left",
+                            vertical: "top",
+                            wrapText: true
+                        },
+                        border: {
+                            top: { style: "thin", color: { rgb: "CCCCCC" } },
+                            bottom: { style: "thin", color: { rgb: "CCCCCC" } },
+                            left: { style: "thin", color: { rgb: "CCCCCC" } },
+                            right: { style: "thin", color: { rgb: "CCCCCC" } }
+                        }
+                    };
+                });
+
+                // Set row height for data rows (taller for wrapped text)
+                ws['!rows'][R] = { hpt: 30 };
+            }
+
+            // Add worksheet to workbook
+            XLSX.utils.book_append_sheet(wb, ws, "Timesheet");
+
+            // Write workbook with cellStyles enabled
+            const wbout = XLSX.write(wb, {
+                type: 'base64',
+                bookType: 'xlsx',
+                cellStyles: true,
+                bookSST: false
+            });
+
+            const fileName = `${userInfo?.name.replace(/\s+/g, '_')}_Timesheet_${currentMonth.toLocaleString('en-US', { month: 'short' })}_${year}.xlsx`;
+            const uri = ExpoFileSystem.documentDirectory + fileName;
 
             await ExpoFileSystem.writeAsStringAsync(uri, wbout, {
                 encoding: 'base64'
@@ -235,8 +399,10 @@ export default function ManageAppraisalsScreen() {
 
             await ExpoSharing.shareAsync(uri, {
                 mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                dialogTitle: 'Export Appraisals to Excel'
+                dialogTitle: 'Export Monthly Timesheet'
             });
+
+            showAlert("Success", "Timesheet exported successfully!", "success");
 
         } catch (error) {
             console.error("Export Excel Error:", error);
@@ -251,67 +417,311 @@ export default function ManageAppraisalsScreen() {
                 return;
             }
 
+            const year = currentMonth.getFullYear();
+            const month = currentMonth.getMonth();
+            const monthName = currentMonth.toLocaleString('en-US', { month: 'long' });
+
+            // Calculate statistics
+            const totalDays = logs.length;
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            const completionRate = ((totalDays / daysInMonth) * 100).toFixed(1);
+
             const children = [];
 
+            // ========== COVER PAGE ==========
+            // Company Header
             children.push(new Paragraph({
-                text: "Appraisal Report",
-                heading: HeadingLevel.TITLE,
-                spacing: { after: 200 }
+                text: "TBG",
+                alignment: "center",
+                spacing: { after: 100 },
+                style: "Heading1"
+            }));
+
+            children.push(new Paragraph({
+                text: "MONTHLY APPRAISAL REPORT",
+                alignment: "center",
+                spacing: { after: 200, before: 100 },
+                style: "Heading1"
+            }));
+
+            // Horizontal line separator
+            children.push(new Paragraph({
+                text: "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+                alignment: "center",
+                spacing: { after: 300 }
+            }));
+
+            // Report Details Box
+            children.push(new Paragraph({
+                text: "REPORT DETAILS",
+                alignment: "center",
+                spacing: { after: 200, before: 200 },
+                style: "Heading2"
+            }));
+
+            // Employee Information Table
+            children.push(new Paragraph({
+                children: [
+                    new TextRun({ text: "Employee Name:  ", bold: true, size: 24 }),
+                    new TextRun({ text: userInfo?.name || "N/A", size: 24 })
+                ],
+                spacing: { after: 150 }
             }));
 
             children.push(new Paragraph({
                 children: [
-                    new TextRun({ text: "Name: ", bold: true }),
-                    new TextRun({ text: userInfo?.name || "N/A" })
-                ]
+                    new TextRun({ text: "Department:  ", bold: true, size: 24 }),
+                    new TextRun({ text: userInfo?.department || "N/A", size: 24 })
+                ],
+                spacing: { after: 150 }
             }));
+
             children.push(new Paragraph({
                 children: [
-                    new TextRun({ text: "Department: ", bold: true }),
-                    new TextRun({ text: userInfo?.department || "N/A" })
-                ]
+                    new TextRun({ text: "Reporting Period:  ", bold: true, size: 24 }),
+                    new TextRun({ text: `${monthName} ${year}`, size: 24 })
+                ],
+                spacing: { after: 150 }
             }));
+
             children.push(new Paragraph({
                 children: [
-                    new TextRun({ text: "Period: ", bold: true }),
-                    new TextRun({ text: currentMonth.toLocaleString('default', { month: 'long', year: 'numeric' }) })
+                    new TextRun({ text: "Report Generated:  ", bold: true, size: 24 }),
+                    new TextRun({
+                        text: new Date().toLocaleDateString('en-US', {
+                            year: 'numeric',
+                            month: 'long',
+                            day: 'numeric'
+                        }), size: 24
+                    })
                 ],
                 spacing: { after: 400 }
             }));
 
-            logs.forEach(log => {
-                children.push(new Paragraph({
-                    text: `Date: ${log.date}`,
-                    heading: HeadingLevel.HEADING_2,
-                    spacing: { before: 400 }
-                }));
+            // Page Break
+            children.push(new Paragraph({
+                text: "",
+                pageBreakBefore: true
+            }));
+
+            // ========== EXECUTIVE SUMMARY ==========
+            children.push(new Paragraph({
+                text: "EXECUTIVE SUMMARY",
+                heading: HeadingLevel.HEADING_1,
+                spacing: { after: 200, before: 200 }
+            }));
+
+            children.push(new Paragraph({
+                children: [
+                    new TextRun({ text: "Total Entries Submitted:  ", bold: true }),
+                    new TextRun({ text: `${totalDays} out of ${daysInMonth} days` })
+                ],
+                spacing: { after: 100 }
+            }));
+
+            children.push(new Paragraph({
+                children: [
+                    new TextRun({ text: "Completion Rate:  ", bold: true }),
+                    new TextRun({ text: `${completionRate}%` })
+                ],
+                spacing: { after: 300 }
+            }));
+
+            children.push(new Paragraph({
+                text: "This report contains a comprehensive record of daily achievements and challenges for the specified period. Each entry documents the employee's contributions, obstacles encountered, and progress made towards organizational objectives.",
+                spacing: { after: 400 }
+            }));
+
+            // ========== DAILY ENTRIES SECTION ==========
+            children.push(new Paragraph({
+                text: "DAILY APPRAISAL ENTRIES",
+                heading: HeadingLevel.HEADING_1,
+                spacing: { after: 300, before: 400 }
+            }));
+
+            // Sort logs by date
+            const sortedLogs = [...logs].sort((a, b) =>
+                new Date(a.date).getTime() - new Date(b.date).getTime()
+            );
+
+            // Add each log entry
+            sortedLogs.forEach((log, index) => {
+                const logDate = new Date(log.date);
+                const dayName = logDate.toLocaleDateString('en-US', { weekday: 'long' });
+                const formattedDate = logDate.toLocaleDateString('en-US', {
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric'
+                });
+
+                // Entry Header with Date
                 children.push(new Paragraph({
                     children: [
-                        new TextRun({ text: "Achievements:", bold: true }),
-                    ]
+                        new TextRun({
+                            text: `${dayName}, ${formattedDate}`,
+                            bold: true,
+                            size: 26,
+                            color: "2E5090"
+                        })
+                    ],
+                    spacing: { before: 300, after: 150 },
+                    border: {
+                        bottom: {
+                            color: "2E5090",
+                            space: 1,
+                            style: "single",
+                            size: 6
+                        }
+                    }
                 }));
-                children.push(new Paragraph({
-                    text: log.achievements
-                }));
+
+                // Achievements Section
                 children.push(new Paragraph({
                     children: [
-                        new TextRun({ text: "Challenges:", bold: true }),
-                    ]
+                        new TextRun({
+                            text: "✓ ACHIEVEMENTS",
+                            bold: true,
+                            size: 22,
+                            color: "0F7C41"
+                        })
+                    ],
+                    spacing: { before: 200, after: 100 }
                 }));
+
                 children.push(new Paragraph({
-                    text: log.challenges
+                    text: log.achievements || "No achievements recorded",
+                    spacing: { after: 200, before: 50 },
+                    indent: { left: 360 }
                 }));
+
+                // Challenges Section
+                children.push(new Paragraph({
+                    children: [
+                        new TextRun({
+                            text: "⚠ CHALLENGES",
+                            bold: true,
+                            size: 22,
+                            color: "C44E00"
+                        })
+                    ],
+                    spacing: { before: 100, after: 100 }
+                }));
+
+                children.push(new Paragraph({
+                    text: log.challenges || "No challenges recorded",
+                    spacing: { after: 200, before: 50 },
+                    indent: { left: 360 }
+                }));
+
+                // Separator line between entries (except for last entry)
+                if (index < sortedLogs.length - 1) {
+                    children.push(new Paragraph({
+                        text: "─────────────────────────────────────────────────────────────",
+                        alignment: "center",
+                        spacing: { before: 200, after: 200 }
+                    }));
+                }
             });
 
+            // ========== FOOTER SECTION ==========
+            children.push(new Paragraph({
+                text: "",
+                spacing: { before: 600 }
+            }));
+
+            children.push(new Paragraph({
+                text: "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+                alignment: "center",
+                spacing: { before: 400, after: 200 }
+            }));
+
+            children.push(new Paragraph({
+                text: "END OF REPORT",
+                alignment: "center",
+                spacing: { after: 100 }
+            }));
+
+            children.push(new Paragraph({
+                children: [
+                    new TextRun({
+                        text: "This is a system-generated document. ",
+                        italics: true,
+                        size: 18
+                    }),
+                    new TextRun({
+                        text: `Generated on ${new Date().toLocaleString('en-US', {
+                            year: 'numeric',
+                            month: 'long',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit'
+                        })}`,
+                        italics: true,
+                        size: 18
+                    })
+                ],
+                alignment: "center",
+                spacing: { after: 100 }
+            }));
+
+            // Create the document with proper styling
             const doc = new Document({
                 sections: [{
-                    properties: {},
+                    properties: {
+                        page: {
+                            margin: {
+                                top: 1440,    // 1 inch
+                                right: 1440,  // 1 inch
+                                bottom: 1440, // 1 inch
+                                left: 1440    // 1 inch
+                            }
+                        }
+                    },
                     children: children,
                 }],
+                styles: {
+                    paragraphStyles: [
+                        {
+                            id: "Heading1",
+                            name: "Heading 1",
+                            basedOn: "Normal",
+                            next: "Normal",
+                            run: {
+                                size: 32,
+                                bold: true,
+                                color: "2E5090"
+                            },
+                            paragraph: {
+                                spacing: {
+                                    after: 240,
+                                    before: 240
+                                }
+                            }
+                        },
+                        {
+                            id: "Heading2",
+                            name: "Heading 2",
+                            basedOn: "Normal",
+                            next: "Normal",
+                            run: {
+                                size: 28,
+                                bold: true,
+                                color: "2E5090"
+                            },
+                            paragraph: {
+                                spacing: {
+                                    after: 200,
+                                    before: 200
+                                }
+                            }
+                        }
+                    ]
+                }
             });
 
             const base64 = await Packer.toBase64String(doc);
-            const uri = ExpoFileSystem.documentDirectory + `Appraisals_${currentMonth.getFullYear()}_${currentMonth.getMonth() + 1}.docx`;
+            const fileName = `${userInfo?.name.replace(/\s+/g, '_')}_Appraisal_${monthName}_${year}.docx`;
+            const uri = ExpoFileSystem.documentDirectory + fileName;
 
             await ExpoFileSystem.writeAsStringAsync(uri, base64, {
                 encoding: 'base64'
@@ -319,8 +729,10 @@ export default function ManageAppraisalsScreen() {
 
             await ExpoSharing.shareAsync(uri, {
                 mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                dialogTitle: 'Export Appraisals to Word'
+                dialogTitle: 'Export Monthly Appraisal Report'
             });
+
+            showAlert("Success", "Appraisal report exported successfully!", "success");
 
         } catch (error) {
             console.error("Export Word Error:", error);
@@ -336,7 +748,7 @@ export default function ManageAppraisalsScreen() {
 
         try {
             setIsSubmitting(true);
-            const dateToSubmit = viewMode === 'SUBMIT' ? new Date().toISOString().split('T')[0] : selectedDate;
+            const dateToSubmit = selectedDate;
             await submitDailyLog({
                 achievements: achievements.trim(),
                 challenges: challenges.trim(),
@@ -422,18 +834,14 @@ export default function ManageAppraisalsScreen() {
                             <Text style={[styles.modeTabText, { color: viewMode === 'STAFF_LIST' ? colors.primary : colors.textSecondary }]}>Staff List</Text>
                         </TouchableOpacity>
                     )}
-                    <TouchableOpacity
-                        style={[styles.modeTab, viewMode === 'SUBMIT' && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
-                        onPress={() => setViewMode('SUBMIT')}
-                    >
-                        <Text style={[styles.modeTabText, { color: viewMode === 'SUBMIT' ? colors.primary : colors.textSecondary }]}>Daily Log</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                        style={[styles.modeTab, viewMode === 'HISTORY' && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
-                        onPress={() => setViewMode('HISTORY')}
-                    >
-                        <Text style={[styles.modeTabText, { color: viewMode === 'HISTORY' ? colors.primary : colors.textSecondary }]}>History</Text>
-                    </TouchableOpacity>
+                    {userRole !== 'CEO' && (
+                        <TouchableOpacity
+                            style={[styles.modeTab, viewMode === 'HISTORY' && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
+                            onPress={() => setViewMode('HISTORY')}
+                        >
+                            <Text style={[styles.modeTabText, { color: viewMode === 'HISTORY' ? colors.primary : colors.textSecondary }]}>My Appraisals</Text>
+                        </TouchableOpacity>
+                    )}
                 </View>
             )}
 
@@ -479,9 +887,17 @@ export default function ManageAppraisalsScreen() {
                         />
                     )}
                 </View>
-            ) : viewMode === 'HISTORY' ? (
+            ) : (
                 <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
                     <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+                        {/* Informational Message */}
+                        <View style={styles.infoCard}>
+                            <Ionicons name="information-circle" size={24} color={colors.primary} />
+                            <Text style={[styles.infoText, { color: colors.textSecondary }]}>
+                                Select a date on the calendar to view, submit, or update your daily appraisal log.
+                            </Text>
+                        </View>
+
                         {/* Export Buttons */}
                         <View style={styles.exportContainer}>
                             <TouchableOpacity style={[styles.exportButton, { backgroundColor: '#107c41' }]} onPress={exportToExcel}>
@@ -549,8 +965,8 @@ export default function ManageAppraisalsScreen() {
                                     multiline
                                     value={achievements}
                                     onChangeText={setAchievements}
-                                    editable={!externalUserId && !loading}
-                                    selectTextOnFocus={!externalUserId}
+                                    editable={!externalUserId && userRole !== 'CEO' && !loading}
+                                    selectTextOnFocus={!externalUserId && userRole !== 'CEO'}
                                     style={[
                                         styles.textArea,
                                         {
@@ -569,8 +985,8 @@ export default function ManageAppraisalsScreen() {
                                     multiline
                                     value={challenges}
                                     onChangeText={setChallenges}
-                                    editable={!externalUserId && !loading}
-                                    selectTextOnFocus={!externalUserId}
+                                    editable={!externalUserId && userRole !== 'CEO' && !loading}
+                                    selectTextOnFocus={!externalUserId && userRole !== 'CEO'}
                                     style={[
                                         styles.textArea,
                                         {
@@ -582,7 +998,7 @@ export default function ManageAppraisalsScreen() {
                                 />
                             </View>
 
-                            {!externalUserId && (
+                            {!externalUserId && userRole !== 'CEO' && (
                                 <TouchableOpacity
                                     style={[styles.submitButton, { backgroundColor: colors.primary }, isSubmitting && { opacity: 0.7 }]}
                                     onPress={handleSubmit}
@@ -591,65 +1007,6 @@ export default function ManageAppraisalsScreen() {
                                     {isSubmitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitButtonText}>{logExists ? 'Update' : 'Submit'}</Text>}
                                 </TouchableOpacity>
                             )}
-                        </View>
-                    </ScrollView>
-                </KeyboardAvoidingView>
-            ) : (
-                <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-                    <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-                        <View style={styles.infoCard}>
-                            <Ionicons name="information-circle" size={24} color={colors.primary} />
-                            <Text style={[styles.infoText, { color: colors.textSecondary }]}>
-                                Record your daily achievements and any challenges for today.
-                            </Text>
-                        </View>
-
-                        <View style={styles.dateHeader}>
-                            <View style={[styles.dateIconBox, { backgroundColor: colors.primary + '15' }]}>
-                                <Ionicons name="calendar" size={20} color={colors.primary} />
-                            </View>
-                            <Text style={[styles.dateHeaderText, { color: colors.text }]}>
-                                Today: {new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-                            </Text>
-                        </View>
-
-                        <View style={styles.formContainer}>
-                            <View style={styles.inputGroup}>
-                                <View style={styles.labelRow}>
-                                    <Text style={[styles.label, { color: colors.text }]}>Achievements</Text>
-                                    {logExists && (
-                                        <View style={[styles.statusBadge, { backgroundColor: colors.successBackground }]}>
-                                            <Text style={[styles.statusBadgeText, { color: colors.success }]}>Submitted</Text>
-                                        </View>
-                                    )}
-                                </View>
-                                <TextInput
-                                    placeholder="What did you accomplish today?"
-                                    multiline
-                                    value={achievements}
-                                    onChangeText={setAchievements}
-                                    style={[styles.textArea, { backgroundColor: colors.card, color: colors.text, borderColor: colors.border, minHeight: 150 }]}
-                                />
-                            </View>
-
-                            <View style={styles.inputGroup}>
-                                <Text style={[styles.label, { color: colors.text }]}>Challenges</Text>
-                                <TextInput
-                                    placeholder="Any blockers or difficulties?"
-                                    multiline
-                                    value={challenges}
-                                    onChangeText={setChallenges}
-                                    style={[styles.textArea, { backgroundColor: colors.card, color: colors.text, borderColor: colors.border, minHeight: 120 }]}
-                                />
-                            </View>
-
-                            <TouchableOpacity
-                                style={[styles.submitButton, { backgroundColor: colors.primary }, isSubmitting && { opacity: 0.7 }]}
-                                onPress={handleSubmit}
-                                disabled={isSubmitting}
-                            >
-                                {isSubmitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitButtonText}>{logExists ? 'Update Today\'s Log' : 'Submit Today\'s Log'}</Text>}
-                            </TouchableOpacity>
                         </View>
                     </ScrollView>
                 </KeyboardAvoidingView>

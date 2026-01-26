@@ -2,7 +2,7 @@
 import CustomAlert, { AlertButton, AlertType } from "@/components/CustomAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { clockIn, clockOut, getAttendanceStatus, getBranchLocations, getCurrentUser, getImageUrl, getMyAttendanceMetrics, setAuthToken } from "@/services/api";
+import { clockIn, clockOut, getAttendanceStatus, getBranchLocations, getCurrentUser, getImageUrl, getMyAttendanceMetrics, getStaffAttendance, setAuthToken } from "@/services/api";
 import { getToken, getUserId } from "@/services/auth";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -46,6 +46,17 @@ interface WorkSummary {
     breakTime?: number;
 }
 
+interface StaffAttendance {
+    id: string;
+    userId: string;
+    userName?: string;
+
+    status: string;
+    clockIn: string; // Changed from clock_in_time
+    clockOut?: string; // Changed from clock_out_time
+    hoursWorked?: string | number;
+    branch?: string;
+}
 
 
 
@@ -85,12 +96,15 @@ export default function DashboardScreen() {
     const [metrics, setMetrics] = useState<any>(null);
     const [isManager, setIsManager] = useState(false);
 
+    // Staff attendance data (for CEO/ME_QC)
+    const [staffAttendance, setStaffAttendance] = useState<StaffAttendance[]>([]);
 
 
     const [userBranchId, setUserBranchId] = useState<string | null>(null);
     const [userBranch, setUserBranch] = useState<any>(null); // Store full branch for geofencing
     const [allBranches, setAllBranches] = useState<any[]>([]); // Store all branches for location validation
     const [validBranch, setValidBranch] = useState<any | null>(null); // The branch user is currently at
+    const [loadingStaffData, setLoadingStaffData] = useState(false);
     const [isAtValidLocation, setIsAtValidLocation] = useState<boolean | null>(null); // null = checking, true = valid, false = invalid
     const [locationCheckModalVisible, setLocationCheckModalVisible] = useState(false);
     const [isCheckingLocation, setIsCheckingLocation] = useState(false); // Prevent multiple simultaneous checks
@@ -154,12 +168,16 @@ export default function DashboardScreen() {
                     const branches = JSON.parse(cachedBranches);
                     if (Array.isArray(branches) && branches.length > 0) {
                         setAllBranches(branches);
-                        setIsManager(true);
+                        console.log(`[Branch Cache] Loaded ${branches.length} branches from cache (age: ${Math.round(cacheAge / 60000)}min)`);
+                        return true;
                     }
+                } else {
+                    console.log(`[Branch Cache] Cache expired (age: ${Math.round(cacheAge / 3600000)}h), will fetch fresh data`);
                 }
             }
             return false;
         } catch (error) {
+            console.warn("[Branch Cache] Error loading from cache:", error);
             return false;
         }
     };
@@ -171,7 +189,7 @@ export default function DashboardScreen() {
         try {
             await AsyncStorage.setItem(BRANCH_CACHE_KEY, JSON.stringify(branches));
             await AsyncStorage.setItem(BRANCH_CACHE_TIMESTAMP_KEY, Date.now().toString());
-
+            console.log(`[Branch Cache] Saved ${branches.length} branches to cache`);
         } catch (error) {
             console.warn("[Branch Cache] Error saving to cache:", error);
         }
@@ -183,7 +201,7 @@ export default function DashboardScreen() {
      */
     const fetchAndCacheBranches = async (): Promise<boolean> => {
         try {
-
+            console.log("[Branch API] Fetching branches from server...");
             const branchesRes = await getBranchLocations() as any;
             const branchesData = branchesRes?.data?.data || branchesRes?.data || [];
 
@@ -198,7 +216,7 @@ export default function DashboardScreen() {
 
                 setAllBranches(normalizedBranches);
                 await saveBranchesToCache(normalizedBranches);
-
+                console.log(`[Branch API] Loaded and cached ${normalizedBranches.length} branches`);
                 return true;
             }
             return false;
@@ -265,24 +283,21 @@ export default function DashboardScreen() {
                         }
                     }
                 } catch (e: any) {
+                    console.log("User fetch failed", e);
                     if (e?.response?.status === 401) {
                         logout();
                         return;
-                    }
-                    if (e.response?.status === 429) {
-                        // Handle rate limiting, maybe show a message or retry later
-                        console.warn("Rate limit exceeded for user data fetch.");
-                        return; // Stop further execution in this fetchData call
                     }
                 }
             }
 
             // 2. Load Attendance Status
             try {
-
+                console.log("[Dashboard] Fetching attendance status...");
                 const statusRes = await getAttendanceStatus() as any;
+                console.log("[Dashboard] Attendance status response:", JSON.stringify(statusRes?.data, null, 2));
                 const statusData = statusRes?.data?.data || statusRes?.data || statusRes;
-
+                console.log("[Dashboard] Parsed status data:", statusData);
                 if (statusData?.isClockedIn !== undefined) {
                     setIsClockedIn(statusData.isClockedIn);
                     setClockInTime(statusData?.clockInTime || statusData?.clock_in_time || null);
@@ -296,14 +311,17 @@ export default function DashboardScreen() {
                     } else {
                         setHasClockedOutToday(false);
                     }
+
+                    console.log(`[Dashboard] Set clocked in: ${statusData.isClockedIn}, time: ${statusData?.clockInTime || statusData?.clock_in_time}`);
                 } else {
+                    console.log("[Dashboard] isClockedIn not found in response, defaulting to false");
                     setIsClockedIn(false);
                     setClockInTime(null);
                     setClockOutTime(null);
                     setHasClockedOutToday(false);
                 }
             } catch (e: any) {
-
+                console.log("[Dashboard] Status fetch failed:", e?.message, e?.response?.data);
                 // Don't logout on attendance status failure, just assume not clocked in
                 setIsClockedIn(false);
                 setClockInTime(null);
@@ -323,10 +341,34 @@ export default function DashboardScreen() {
                         setMetrics(metricsData);
                     }
                 } catch (e) {
-
+                    console.log("Metrics fetch failed", e);
                 }
             }
 
+            // 4. Load Staff Attendance (if manager)
+            // Use the bId resolved from user data if available, else state
+            const targetBranchId = bId || userBranchId;
+            const managerRoles = ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'];
+
+            if (userRole && managerRoles.includes(userRole)) {
+                try {
+                    setLoadingStaffData(true);
+                    // Fetch for specific branch if not admin/CEO, or if branch is known
+                    const response = await getStaffAttendance((isAdmin && !targetBranchId) ? undefined : (targetBranchId || undefined)) as any;
+
+                    const responseBody = response?.data;
+                    const records = Array.isArray(responseBody?.data?.records)
+                        ? responseBody.data.records
+                        : (Array.isArray(responseBody) ? responseBody : []);
+
+                    setStaffAttendance(records);
+                } catch (err) {
+                    console.warn("Staff attendance fetch failed", err);
+                    setStaffAttendance([]);
+                } finally {
+                    setLoadingStaffData(false);
+                }
+            }
         } catch (error: any) {
             console.error("Dashboard load error:", error);
             if (error?.response?.status === 401) {
@@ -361,11 +403,11 @@ export default function DashboardScreen() {
 
 
     const getLocation = async () => {
-
+        console.log("[Location] Starting location fetch...");
         try {
             // 1. Check if location services are enabled
             const enabled = await Location.hasServicesEnabledAsync();
-
+            console.log("[Location] Services enabled:", enabled);
             if (!enabled) {
                 showAlert(
                     "GPS Required",
@@ -377,7 +419,7 @@ export default function DashboardScreen() {
                             style: "default",
                             onPress: () => {
                                 if (Platform.OS === 'android') {
-                                    Location.enableNetworkProviderAsync().catch((e) => console.error("Error enabling network provider:", e));
+                                    Location.enableNetworkProviderAsync().catch((e) => console.log("[Location] Enable provider error:", e));
                                 }
                             }
                         },
@@ -389,7 +431,7 @@ export default function DashboardScreen() {
 
             // 2. Request permissions
             const { status } = await Location.requestForegroundPermissionsAsync();
-
+            console.log("[Location] Permission status:", status);
             if (status !== 'granted') {
                 showAlert(
                     'Permission Denied',
@@ -412,30 +454,30 @@ export default function DashboardScreen() {
             };
 
             try {
-                console.log("[Location] Attempting high accuracy...");
+                console.log("[Location] Strategy 1: High Accuracy (15s timeout)...");
                 location = await fetchWithTimeout({
                     accuracy: Location.Accuracy.High,
                     timeInterval: 0, // Force immediate fresh reading
                 }, 15000);
-
+                console.log("[Location] Strategy 1 Success");
             } catch (highErr: any) {
                 console.warn("[Location] Strategy 1 failed:", highErr?.message || highErr);
                 try {
-                    console.log("[Location] Attempting balanced accuracy...");
+                    console.log("[Location] Strategy 2: Balanced Accuracy (15s timeout)...");
                     location = await fetchWithTimeout({
                         accuracy: Location.Accuracy.Balanced,
                         timeInterval: 0, // Force immediate fresh reading
                     }, 15000);
-
+                    console.log("[Location] Strategy 2 Success");
                 } catch (balancedErr: any) {
                     console.warn("[Location] Strategy 2 failed:", balancedErr?.message || balancedErr);
                     try {
-                        console.log("[Location] Attempting low accuracy...");
+                        console.log("[Location] Strategy 3: Low Accuracy - Current Position Only (20s timeout)...");
                         location = await fetchWithTimeout({
                             accuracy: Location.Accuracy.Low,
                             timeInterval: 0, // Force immediate fresh reading
                         }, 20000);
-
+                        console.log("[Location] Strategy 3 Success");
                     } catch (lowErr: any) {
                         console.error("[Location] All strategies failed:", lowErr?.message || lowErr);
                         throw new Error("Unable to get current GPS location. Please ensure GPS is enabled and you have a clear view of the sky.");
@@ -447,7 +489,7 @@ export default function DashboardScreen() {
                 throw new Error("Device could not determine current location. Please check your GPS settings.");
             }
 
-            console.log(`[Location] Got location: ${location.coords.latitude.toFixed(5)}, ${location.coords.longitude.toFixed(5)}`);
+            console.log("[Location] Final Coordinates:", location.coords.latitude.toFixed(5), location.coords.longitude.toFixed(5));
             return location;
         } catch (error: any) {
             console.error("[Location] Critical Error:", error);
@@ -482,12 +524,12 @@ export default function DashboardScreen() {
     const checkUserLocationValidity = async () => {
         // Prevent multiple simultaneous checks
         if (locationCheckInProgress.current) {
-            console.log("[Location Check] Already in progress, skipping.");
+            console.log("[Location Check] Already in progress, skipping...");
             return;
         }
 
         if (!allBranches || allBranches.length === 0) {
-            console.warn("[Location Check] No branch data available for validation.");
+            console.log("[Location Check] No branches available for validation");
             setIsAtValidLocation(null);
             setLocationError("No branch data available");
             return;
@@ -507,8 +549,8 @@ export default function DashboardScreen() {
                 return;
             }
 
-            console.log(`[Location Check] User at: ${location.coords.latitude.toFixed(5)}, ${location.coords.longitude.toFixed(5)}`);
-
+            console.log(`[Location Check] User coordinates: ${location.coords.latitude.toFixed(5)}, ${location.coords.longitude.toFixed(5)}`);
+            console.log(`[Location Check] Checking against ${allBranches.length} branches...`);
 
             // Check against ALL branches
             let foundValidBranch = null;
@@ -522,6 +564,7 @@ export default function DashboardScreen() {
                 const branchLong = typeof branch.gps_long === 'number' ? branch.gps_long : parseFloat(String(branch.gps_long));
 
                 if (isNaN(branchLat) || isNaN(branchLong) || branchLat === 0 || branchLong === 0) {
+                    console.log(`[Location Check] Skipping branch ${branch.name}: Invalid GPS (${branch.gps_lat}, ${branch.gps_long})`);
                     continue;
                 }
 
@@ -536,6 +579,8 @@ export default function DashboardScreen() {
                 // to account for GPS inaccuracies, especially indoors and GPS drift.
                 const backendRadius = typeof branch.radius_meters === 'number' ? branch.radius_meters : 200;
                 const allowedRadius = Math.max(backendRadius, 200);
+
+                console.log(`[Location Check] Branch: ${branch.name}, Distance: ${Math.round(distance)}m, Allowed: ${allowedRadius}m`);
 
                 // Track closest branch for debugging
                 if (distance < closestDistance) {
@@ -554,12 +599,12 @@ export default function DashboardScreen() {
             setValidBranch(foundValidBranch);
 
             if (foundValidBranch) {
-                console.log(`[Location Check] Valid location found: ${foundValidBranch.name} (${Math.round(minDistance)}m)`);
+                console.log(`[Location Check] ✅ Valid at branch: ${foundValidBranch.name}, Distance: ${Math.round(minDistance)}m`);
             } else {
                 const errorMsg = closestBranch
                     ? `Closest branch: ${closestBranch.name} (${Math.round(closestDistance)}m away, needs to be within ${closestBranch.radius_meters || 100}m)`
                     : "No branches with valid GPS coordinates found";
-                console.warn(`[Location Check] Out of range. ${errorMsg}`);
+                console.log(`[Location Check]  Not within any branch premises. ${errorMsg}`);
                 setLocationError(errorMsg);
             }
         } catch (error: any) {
@@ -575,7 +620,7 @@ export default function DashboardScreen() {
 
 
     const handleAttendanceAction = async () => {
-        console.log("[Attendance Action] Initiated.");
+        console.log("[Attendance] Action started. isClockedIn:", isClockedIn);
 
         // First check if user is at a valid location
         if (isAtValidLocation === false) {
@@ -633,9 +678,9 @@ export default function DashboardScreen() {
                 }
 
                 setValidBranch(foundValidBranch);
-                console.log(`[Attendance] Final geofence check passed. At ${foundValidBranch.name} (${Math.round(minDistance)}m)`);
+                console.log(`[Attendance] Final geofencing check: Valid at ${foundValidBranch.name}, Distance: ${Math.round(minDistance)}m`);
             } else {
-                console.warn("[Attendance] No branch data for geofencing. Proceeding without location validation.");
+                console.log("[Attendance] No branches available for geofencing check");
                 showAlert(
                     "Location Verification Skipped",
                     "Branch location data is not configured. Contact your administrator.",
@@ -656,11 +701,11 @@ export default function DashboardScreen() {
                             text: "Confirm",
                             style: "destructive",
                             onPress: async () => {
-                                console.log("[Attendance] Clocking out...");
+                                console.log("[Attendance] Clock-out confirmed");
                                 setActionLoading(true);
                                 try {
                                     const response = await clockOut({ latitude: location.coords.latitude, longitude: location.coords.longitude }) as any;
-                                    console.log("[Attendance] Clock-out API response:", response?.data);
+                                    console.log("[Attendance] Clock-out API response:", JSON.stringify(response?.data, null, 2));
 
                                     setIsClockedIn(false);
                                     setClockInTime(null);
@@ -673,19 +718,7 @@ export default function DashboardScreen() {
                                     }
 
 
-                                    // let detailedMessage = message;
-                                    // if (branch?.name) {
-                                    //     detailedMessage += `\n\n📍 Location: ${branch.name}`;
-                                    //     if (branch.address) detailedMessage += `\n📫 ${branch.address}`;
-                                    // }
-                                    // if (attendance?.hours_worked !== null && attendance?.hours_worked !== undefined) {
-                                    //     detailedMessage += `\n⏱️ Hours Worked: ${attendance.hours_worked}`;
-                                    // } else if (data?.start && data?.end) {
-                                    //     // Fallback to old format if needed
-                                    //     const summary = calculateWorkSummary(data.start, data.end);
-                                    //     setWorkSummary(summary);
-                                    //     detailedMessage += `\n⏱️ Hours Worked: ${summary.hoursWorked}.${Math.round(summary.minutesWorked / 6)}`; // Convert to decimal
-                                    // }
+
 
                                     showAlert("Clock Out Successful", "success");
                                 } catch (err: any) {
@@ -701,10 +734,10 @@ export default function DashboardScreen() {
                 );
             } else {
                 // Clock In Logic
-                console.log("[Attendance] Clocking in...");
+                console.log("[Attendance] Attempting Clock-in API call...");
                 try {
                     const response = await clockIn({ latitude: location.coords.latitude, longitude: location.coords.longitude }) as any;
-                    console.log("[Attendance] Clock-in API response:", response?.data);
+                    console.log("[Attendance] Clock-in API response:", JSON.stringify(response?.data, null, 2));
 
                     const responseData = response?.data;
                     if (!responseData) {
@@ -867,23 +900,28 @@ export default function DashboardScreen() {
                                         <Text style={[styles.drawerItemText, { color: colors.text }]}>Permissions</Text>
                                     </TouchableOpacity>
 
+                                    <TouchableOpacity
+                                        style={[styles.drawerItem, { borderBottomColor: colors.border }]}
+                                        onPress={() => { setIsDrawerOpen(false); router.push("/my-reports"); }}
+                                    >
+                                        <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
+                                            <MaterialCommunityIcons name="chart-areaspline" size={20} color={colors.textSecondary} />
+                                        </View>
+                                        <Text style={[styles.drawerItemText, { color: colors.text }]}>Attendance Reports</Text>
+                                    </TouchableOpacity>
 
 
-
-                                    {userRole && ['ME_QC', 'DEPARTMENT_HEAD', 'ADMIN', 'GENERAL_STAFF', 'CORPER', 'INTERN'].includes(userRole) && (
+                                    {userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'ADMIN', 'GENERAL_STAFF', 'CORPER', 'INTERN', 'HOD'].includes(userRole) && (
                                         <TouchableOpacity
                                             style={[styles.drawerItem, { borderBottomColor: colors.border }]}
-                                            onPress={() => { setIsDrawerOpen(false); router.push("/manage-appraisals?mode=submit"); }}
+                                            onPress={() => { setIsDrawerOpen(false); router.push("/manage-appraisals"); }}
                                         >
                                             <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                                <MaterialCommunityIcons name="clipboard-edit-outline" size={20} color={colors.textSecondary} />
+                                                <MaterialCommunityIcons name="clipboard-check-outline" size={20} color={colors.textSecondary} />
                                             </View>
-                                            <Text style={[styles.drawerItemText, { color: colors.text }]}>Daily Appraisal</Text>
+                                            <Text style={[styles.drawerItemText, { color: colors.text }]}>Self Appraisals</Text>
                                         </TouchableOpacity>
-
                                     )}
-
-
 
 
 
@@ -1191,38 +1229,121 @@ export default function DashboardScreen() {
                 )}
 
 
+                {/* Staff Activity Summary - For Managers & CEO */}
+                {
+                    userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole) && (
+                        <View style={styles.sectionContainer}>
+                            <Text style={styles.sectionHeader}>
+                                {userRole === 'CEO' ? "ORGANIZATION ATTENDANCE REPORT" : "STAFF ACTIVITY SUMMARY"}
+                            </Text>
 
-                {/* Metrics Grid - Only visible to CEO/ME_QC/ADMIN */}
-                {isAdmin && (
-                    <View style={styles.sectionContainer}>
-                        <Text style={styles.sectionHeader}>PERFORMANCE METRICS</Text>
-                        <View style={styles.gridContainer}>
-                            <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                                <Text style={[styles.metricValue, { color: colors.text }]}>{metrics ? metrics.totalDays : '-'}</Text>
-                                <Text style={styles.metricLabel}>Days Present</Text>
-                                <View style={[styles.indicatorBar, { backgroundColor: '#10b981', width: '80%' }]} />
-                            </View>
-                            <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                                <Text style={[styles.metricValue, { color: colors.text }]}>{metrics ? metrics.attendanceRate : '-'}</Text>
-                                <Text style={styles.metricLabel}>Punctuality</Text>
-                                <View style={[styles.indicatorBar, { backgroundColor: '#3b82f6', width: metrics ? metrics.attendanceRate : '0%' }]} />
-                            </View>
-                            {!userRole || !['CEO', 'ME_QC'].includes(userRole) && (
-                                <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                                    <Text style={[styles.metricValue, { color: colors.text }]}>{metrics ? metrics.onLeaveDays : '-'}</Text>
-                                    <Text style={styles.metricLabel}>Days On Leave</Text>
-                                    <View style={[styles.indicatorBar, { backgroundColor: '#f59e0b', width: '40%' }]} />
+                            {loadingStaffData ? (
+                                <View style={styles.loadingContainer}>
+                                    <ActivityIndicator size="large" color="#3b82f6" />
+                                    <Text style={styles.loadingText}>Loading report...</Text>
                                 </View>
-                            )}
+                            ) : staffAttendance.length === 0 ? (
+                                <View style={styles.emptyContainer}>
+                                    <Text style={styles.emptyText}>No attendance records today</Text>
+                                </View>
+                            ) : (
+                                <>
+                                    {/* CEO / Super View: Comprehensive List */}
+                                    <View style={[styles.activityCard, { backgroundColor: colors.card, borderColor: colors.border, padding: 0 }]}>
+                                        <View style={[styles.activityCardHeader, { padding: 15, paddingBottom: 10 }]}>
+                                            <Ionicons name="people-outline" size={20} color={colors.primary} />
+                                            <Text style={[styles.activityCardTitle, { color: colors.text }]}>Today&apos;s Attendance</Text>
+                                            <View style={[styles.badgeMini, { backgroundColor: colors.primary }]}>
+                                                <Text style={styles.badgeMiniText}>{staffAttendance.length}</Text>
+                                            </View>
+                                        </View>
 
-                            <View style={[styles.metricCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                                <Text style={[styles.metricValue, { color: colors.text }]}>0</Text>
-                                <Text style={styles.metricLabel}>Pending Issues</Text>
-                                <View style={[styles.indicatorBar, { backgroundColor: '#ef4444', width: '5%' }]} />
-                            </View>
+                                        {/* List Items */}
+                                        {staffAttendance.map((staff, idx) => {
+                                            // Handle formatting
+                                            const cin = staff.clockIn ? new Date(staff.clockIn) : null;
+                                            const cout = staff.clockOut ? new Date(staff.clockOut) : null;
+                                            const isLate = staff.status === 'LATE';
+
+                                            return (
+                                                <TouchableOpacity
+                                                    key={idx}
+                                                    style={[styles.activityItem, { borderBottomColor: colors.border, paddingHorizontal: 15 }]}
+                                                    onPress={() => {
+                                                        if (staff.userId) {
+                                                            router.push(`/staff-details/${staff.userId}` as any);
+                                                        }
+                                                    }}
+                                                >
+                                                    <View style={styles.staffInfo}>
+                                                        <View style={[styles.statusBadgeLate, { backgroundColor: isLate ? '#dc2626' : '#10b981' }]}>
+                                                            <Text style={styles.badgeDot}>●</Text>
+                                                        </View>
+                                                        <View style={styles.staffDetails}>
+                                                            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                                                <Text style={[styles.staffName, { color: colors.text }]}>{staff.userName || 'Staff'}</Text>
+                                                                <Text style={{ fontSize: 10, color: colors.textSecondary }}>{staff.branch || ''}</Text>
+                                                            </View>
+
+                                                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+                                                                <Text style={styles.staffTime}>
+                                                                    In: {cin ? formatTime(cin) : '--:--'}
+                                                                </Text>
+                                                                {cout && (
+                                                                    <Text style={styles.staffTime}>
+                                                                        Out: {formatTime(cout)}
+                                                                    </Text>
+                                                                )}
+                                                                {!cout && (
+                                                                    <Text style={[styles.staffTime, { color: '#d97706' }]}>Active</Text>
+                                                                )}
+                                                            </View>
+
+                                                            {isLate && (
+                                                                <Text style={styles.lateInfo}>
+                                                                    Running Late
+                                                                </Text>
+                                                            )}
+                                                        </View>
+                                                    </View>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </View>
+
+                                    {/* Stats Summary Implementation */}
+                                    <View style={[styles.activityCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                                        <View style={styles.activityCardHeader}>
+                                            <Ionicons name="stats-chart-outline" size={20} color="#3b82f6" />
+                                            <Text style={[styles.activityCardTitle, { color: colors.text }]}>Daily Stats</Text>
+                                        </View>
+
+                                        <View style={styles.hoursSummary}>
+                                            <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
+                                                <Text style={styles.statsLabel}>Total Staff</Text>
+                                                <Text style={styles.statsValue}>{staffAttendance.length}</Text>
+                                            </View>
+                                            <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
+                                                <Text style={styles.statsLabel}>Late</Text>
+                                                <Text style={[styles.statsValue, { color: '#dc2626' }]}>
+                                                    {staffAttendance.filter(s => s.status === 'LATE').length}
+                                                </Text>
+                                            </View>
+                                            <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
+                                                <Text style={styles.statsLabel}>Active</Text>
+                                                <Text style={[styles.statsValue, { color: '#059669' }]}>
+                                                    {staffAttendance.filter(s => !s.clockOut).length}
+                                                </Text>
+                                            </View>
+                                        </View>
+                                    </View>
+                                </>
+                            )}
                         </View>
-                    </View>
-                )}
+                    )
+                }
+
+
                 {/* Content Sections continue here... */}
 
             </ScrollView>
@@ -1802,6 +1923,112 @@ const styles = StyleSheet.create({
     emptyText: {
         color: "#9ca3af",
         fontSize: 14,
+    },
+    activityCard: {
+        backgroundColor: "#fff",
+        borderRadius: 8,
+        padding: 15,
+        marginBottom: 15,
+        borderWidth: 1,
+        borderColor: "#e5e7eb",
+    },
+    activityCardHeader: {
+        flexDirection: "row",
+        alignItems: "center",
+        marginBottom: 12,
+    },
+    activityCardTitle: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#1f2937",
+        marginLeft: 8,
+        flex: 1,
+    },
+    badgeRed: {
+        backgroundColor: "#fee2e2",
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 12,
+    },
+    badgeText: {
+        fontSize: 12,
+        fontWeight: "600",
+        color: "#dc2626",
+    },
+    badgeDot: {
+        color: "#fff",
+        fontSize: 6,
+    },
+    activityList: {
+        marginTop: 10,
+    },
+    activityItem: {
+        paddingVertical: 10,
+        borderBottomWidth: 1,
+        borderBottomColor: "#f3f4f6",
+    },
+    staffInfo: {
+        flexDirection: "row",
+        alignItems: "flex-start",
+    },
+    statusBadgeLate: {
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: "#dc2626",
+        marginRight: 10,
+        marginTop: 2,
+    },
+    staffDetails: {
+        flex: 1,
+    },
+    staffName: {
+        fontSize: 13,
+        fontWeight: "600",
+        color: "#1f2937",
+    },
+    staffTime: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 2,
+    },
+    lateInfo: {
+        fontSize: 12,
+        color: "#dc2626",
+        fontWeight: "500",
+        marginTop: 4,
+    },
+    noDataText: {
+        fontSize: 13,
+        color: "#10b981",
+        textAlign: "center",
+        paddingVertical: 10,
+        fontWeight: "500",
+    },
+    hoursSummary: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        marginTop: 10,
+    },
+    statsBox: {
+        flex: 1,
+        backgroundColor: "#f9fafb",
+        paddingVertical: 12,
+        paddingHorizontal: 10,
+        borderRadius: 6,
+        marginHorizontal: 4,
+        alignItems: "center",
+    },
+    statsLabel: {
+        fontSize: 11,
+        color: "#6b7280",
+        marginBottom: 4,
+        fontWeight: "500",
+    },
+    statsValue: {
+        fontSize: 16,
+        fontWeight: "700",
+        color: "#3b82f6",
     },
     // Drawer Styles
     drawerOverlay: {

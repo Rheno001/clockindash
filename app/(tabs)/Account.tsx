@@ -82,14 +82,14 @@ export default function AccountScreen() {
             }
             setAuthToken(token);
 
-            
+
 
             let profile = null;
 
             // Strategy 1: Try /api/users/me (Primary)
             try {
                 const response = await getCurrentUser() as any;
-                
+
 
                 if (response?.data?.data) {
                     profile = response.data.data;
@@ -100,20 +100,20 @@ export default function AccountScreen() {
                 }
 
                 if (profile && (profile.id || profile._id || profile.name)) {
-                    
+
                 } else {
                     throw new Error("Invalid profile data from /api/users/me");
                 }
             } catch (meErr: any) {
-                
+
 
                 // Strategy 2: Decode JWT token and use that ID (Fallback)
                 try {
                     const decodedToken = decodeJWT(token);
                     if (decodedToken?.id) {
-                        
+
                         const tokenUserResponse = await getUserById(decodedToken.id) as any;
-                        
+
 
                         if (tokenUserResponse?.data?.data) {
                             profile = tokenUserResponse.data.data;
@@ -124,7 +124,7 @@ export default function AccountScreen() {
                         }
 
                         if (profile && (profile.id || profile._id || profile.name)) {
-                            
+
                         }
                     } else {
                         throw new Error("Could not decode user ID from token");
@@ -137,8 +137,8 @@ export default function AccountScreen() {
 
             if (profile && (profile.id || profile._id || profile.name)) {
                 setUserProfile(profile);
-                
-                
+
+
             } else {
                 console.error("❌ Profile data invalid:", profile);
                 throw new Error("No valid profile data received");
@@ -190,7 +190,10 @@ export default function AccountScreen() {
                 {
                     text: "Logout",
                     style: "destructive",
-                    onPress: () => logout()
+                    onPress: async () => {
+                        await logout();
+                        router.push('/(tabs)/Dashboard');
+                    }
                 }
             ]
         );
@@ -271,12 +274,12 @@ export default function AccountScreen() {
             {/* Enhanced Header with Theme Support */}
             <View style={[styles.header, { backgroundColor: colors.primary }]}>
                 <View style={styles.headerContent}>
-                    <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-                        <Ionicons name="arrow-back" size={24} color="#fff" />
+                    <TouchableOpacity onPress={() => router.push('/(tabs)/Dashboard')} style={styles.backButton}>
+                        <Ionicons name="arrow-back" size={24} color="#ffffffff" />
                     </TouchableOpacity>
                     <Text style={styles.headerTitle}>My Profile</Text>
                     <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
-                        <Ionicons name="log-out-outline" size={24} color="#fff" />
+                        <Ionicons name="log-out-outline" size={24} color="#ffffffff" />
                     </TouchableOpacity>
                 </View>
             </View>
