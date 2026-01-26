@@ -912,21 +912,13 @@ export default function DashboardScreen() {
                                         <Text style={[styles.drawerItemText, { color: colors.text }]}>Permissions</Text>
                                     </TouchableOpacity>
 
-                                    <TouchableOpacity
-                                        style={[styles.drawerItem, { borderBottomColor: colors.border }]}
-                                        onPress={() => { setIsDrawerOpen(false); router.push("/my-reports"); }}
-                                    >
-                                        <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                            <MaterialCommunityIcons name="chart-areaspline" size={20} color={colors.textSecondary} />
-                                        </View>
-                                        <Text style={[styles.drawerItemText, { color: colors.text }]}>Attendance Reports</Text>
-                                    </TouchableOpacity>
+
 
 
                                     {userRole && ['ME_QC', 'DEPARTMENT_HEAD', 'ADMIN', 'GENERAL_STAFF', 'CORPER', 'INTERN'].includes(userRole) && (
                                         <TouchableOpacity
                                             style={[styles.drawerItem, { borderBottomColor: colors.border }]}
-                                            onPress={() => { setIsDrawerOpen(false); router.push("/daily-appraisal"); }}
+                                            onPress={() => { setIsDrawerOpen(false); router.push("/manage-appraisals?mode=submit"); }}
                                         >
                                             <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
                                                 <MaterialCommunityIcons name="clipboard-edit-outline" size={20} color={colors.textSecondary} />
@@ -936,18 +928,7 @@ export default function DashboardScreen() {
 
                                     )}
 
-                                    {userRole && ['ME_QC', 'DEPARTMENT_HEAD', 'ADMIN', 'GENERAL_STAFF', 'CORPER', 'INTERN'].includes(userRole) && (
-                                        <TouchableOpacity
-                                            style={[styles.drawerItem, { borderBottomColor: colors.border }]}
-                                            onPress={() => { setIsDrawerOpen(false); router.push("/manage-appraisals"); }}
-                                        >
-                                            <View style={[styles.drawerIconBox, { backgroundColor: actualTheme === 'dark' ? '#333' : '#f3f4f6' }]}>
-                                                <MaterialCommunityIcons name="file-document-outline" size={20} color={colors.textSecondary} />
-                                            </View>
-                                            <Text style={[styles.drawerItemText, { color: colors.text }]}>Appraisal History</Text>
-                                        </TouchableOpacity>
 
-                                    )}
 
 
 

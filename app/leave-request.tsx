@@ -359,6 +359,7 @@ export default function LeaveManagementScreen() {
                                     dropDownContainerStyle={{
                                         backgroundColor: colors.card,
                                         borderColor: colors.border,
+                                        height: 200, // Fixed height for scrolling
                                     }}
                                     placeholder="Select Request Type"
                                 />
