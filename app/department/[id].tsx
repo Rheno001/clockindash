@@ -115,53 +115,53 @@ export default function DepartmentDetailScreen() {
 
             <ScrollView contentContainerStyle={styles.scrollContent}>
                 {/* Stats Card */}
-                <View style={styles.statsCard}>
+                <View style={[styles.statsCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
                     <View style={styles.statItem}>
-                        <Ionicons name="people" size={32} color="#008751" />
-                        <Text style={styles.statValue}>{users.length}</Text>
-                        <Text style={styles.statLabel}>Total Members</Text>
+                        <Ionicons name="people" size={32} color={colors.primary} />
+                        <Text style={[styles.statValue, { color: colors.text }]}>{users.length}</Text>
+                        <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Total Members</Text>
                     </View>
                 </View>
 
                 {/* Users List */}
                 <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Department Members</Text>
+                    <Text style={[styles.sectionTitle, { color: colors.text }]}>Department Members</Text>
 
                     {loading ? (
                         <View style={styles.loadingContainer}>
-                            <ActivityIndicator size="large" color="#008751" />
-                            <Text style={styles.loadingText}>Loading members...</Text>
+                            <ActivityIndicator size="large" color={colors.primary} />
+                            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Loading members...</Text>
                         </View>
                     ) : users.length > 0 ? (
                         users.map((user, index) => (
                             <TouchableOpacity
                                 key={user.id || index}
-                                style={styles.userCard}
+                                style={[styles.userCard, { backgroundColor: colors.card, borderColor: colors.border }]}
                                 onPress={() => router.push(`/employee/${user.id}`)}
                             >
-                                <View style={styles.userAvatar}>
-                                    <Ionicons name="person" size={24} color="#008751" />
+                                <View style={[styles.userAvatar, { backgroundColor: actualTheme === 'dark' ? '#333' : '#e6f4ea' }]}>
+                                    <Ionicons name="person" size={24} color={colors.primary} />
                                 </View>
                                 <View style={styles.userInfo}>
-                                    <Text style={styles.userName}>{user.name}</Text>
-                                    <Text style={styles.userEmail}>{user.email}</Text>
+                                    <Text style={[styles.userName, { color: colors.text }]}>{user.name}</Text>
+                                    <Text style={[styles.userEmail, { color: colors.textSecondary }]}>{user.email}</Text>
                                     <View style={styles.userMeta}>
-                                        <View style={styles.roleBadge}>
+                                        <View style={[styles.roleBadge, { backgroundColor: colors.primary }]}>
                                             <Text style={styles.roleText}>{user.role}</Text>
                                         </View>
-                                        <Text style={styles.userDate}>
+                                        <Text style={[styles.userDate, { color: colors.textSecondary }]}>
                                             Joined: {formatDate(user.created_at)}
                                         </Text>
                                     </View>
                                 </View>
-                                <Ionicons name="chevron-forward" size={20} color="#ccc" />
+                                <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
                             </TouchableOpacity>
                         ))
                     ) : (
-                        <View style={styles.emptyState}>
-                            <Ionicons name="people-outline" size={64} color="#ccc" />
-                            <Text style={styles.emptyStateText}>No members found</Text>
-                            <Text style={styles.emptyStateSubtext}>
+                        <View style={[styles.emptyState, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                            <Ionicons name="people-outline" size={64} color={colors.textSecondary} />
+                            <Text style={[styles.emptyStateText, { color: colors.textSecondary }]}>No members found</Text>
+                            <Text style={[styles.emptyStateSubtext, { color: colors.textSecondary }]}>
                                 This could mean:{'\n'}
                                 • No users have registered with this department yet{'\n'}
                                 • Users need to register via the Registration screen{'\n'}

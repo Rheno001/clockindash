@@ -25,7 +25,7 @@ import { Calendar } from 'react-native-calendars';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as XLSX from 'xlsx';
 
-type ViewMode = 'MY_HISTORY' | 'STAFF_LIST';
+type ViewMode = 'SUBMIT' | 'HISTORY' | 'STAFF_LIST';
 
 export default function ManageAppraisalsScreen() {
     const router = useRouter();
@@ -40,7 +40,10 @@ export default function ManageAppraisalsScreen() {
     const isManagement = userRole && ['ADMIN', 'CEO', 'DEPARTMENTAL_HEAD', 'ME_QC'].includes(userRole);
 
     // AI/UI State
-    const [viewMode, setViewMode] = useState<ViewMode>(externalUserId ? 'MY_HISTORY' : (isManagement ? 'STAFF_LIST' : 'MY_HISTORY'));
+    const [viewMode, setViewMode] = useState<ViewMode>(
+        params.mode === 'submit' ? 'SUBMIT' :
+            (externalUserId ? 'HISTORY' : (isManagement ? 'STAFF_LIST' : 'SUBMIT'))
+    );
     const [loading, setLoading] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [logs, setLogs] = useState<any[]>([]);
@@ -146,9 +149,9 @@ export default function ManageAppraisalsScreen() {
     };
 
     useEffect(() => {
-        if (viewMode === 'MY_HISTORY') {
+        if (viewMode === 'HISTORY' || viewMode === 'SUBMIT') {
             fetchMyHistory();
-        } else {
+        } else if (viewMode === 'STAFF_LIST') {
             fetchStaffList();
         }
     }, [currentMonth, viewMode]);
@@ -180,8 +183,9 @@ export default function ManageAppraisalsScreen() {
 
     // Update form when date changes
     useEffect(() => {
-        if (viewMode === 'MY_HISTORY') {
-            const existingLog = logs.find(log => log.date === selectedDate);
+        if (viewMode === 'HISTORY' || viewMode === 'SUBMIT') {
+            const dateToSearch = viewMode === 'SUBMIT' ? new Date().toISOString().split('T')[0] : selectedDate;
+            const existingLog = logs.find(log => log.date === dateToSearch);
             if (existingLog) {
                 setAchievements(existingLog.achievements || '');
                 setChallenges(existingLog.challenges || '');
@@ -332,10 +336,11 @@ export default function ManageAppraisalsScreen() {
 
         try {
             setIsSubmitting(true);
+            const dateToSubmit = viewMode === 'SUBMIT' ? new Date().toISOString().split('T')[0] : selectedDate;
             await submitDailyLog({
                 achievements: achievements.trim(),
                 challenges: challenges.trim(),
-                date: selectedDate
+                date: dateToSubmit
             });
 
             showAlert("Success", "Daily appraisal saved.", "success");
@@ -399,27 +404,35 @@ export default function ManageAppraisalsScreen() {
                     <Ionicons name="arrow-back" size={24} color={colors.text} />
                 </TouchableOpacity>
                 <Text style={[styles.headerTitle, { color: colors.text }]}>
-                    {externalUserName ? `${externalUserName}'s History` : (viewMode === 'STAFF_LIST' ? 'Staff Appraisals' : 'My History')}
+                    {externalUserName ? `${externalUserName}'s History` : (viewMode === 'STAFF_LIST' ? 'Staff Appraisals' : 'Appraisals')}
                 </Text>
                 <TouchableOpacity onPress={() => viewMode === 'STAFF_LIST' ? fetchStaffList() : fetchMyHistory()} style={styles.backButton}>
                     <Ionicons name="refresh" size={20} color={colors.primary} />
                 </TouchableOpacity>
             </View>
 
-            {/* View Mode Toggle (for Managers only if not viewing a specific user) */}
-            {isManagement && !externalUserId && (
+            {/* View Mode Toggle */}
+            {!externalUserId && (
                 <View style={[styles.modeToggleContainer, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
+                    {isManagement && (
+                        <TouchableOpacity
+                            style={[styles.modeTab, viewMode === 'STAFF_LIST' && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
+                            onPress={() => setViewMode('STAFF_LIST')}
+                        >
+                            <Text style={[styles.modeTabText, { color: viewMode === 'STAFF_LIST' ? colors.primary : colors.textSecondary }]}>Staff List</Text>
+                        </TouchableOpacity>
+                    )}
                     <TouchableOpacity
-                        style={[styles.modeTab, viewMode === 'STAFF_LIST' && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
-                        onPress={() => setViewMode('STAFF_LIST')}
+                        style={[styles.modeTab, viewMode === 'SUBMIT' && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
+                        onPress={() => setViewMode('SUBMIT')}
                     >
-                        <Text style={[styles.modeTabText, { color: viewMode === 'STAFF_LIST' ? colors.primary : colors.textSecondary }]}>Staff List</Text>
+                        <Text style={[styles.modeTabText, { color: viewMode === 'SUBMIT' ? colors.primary : colors.textSecondary }]}>Daily Log</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
-                        style={[styles.modeTab, viewMode === 'MY_HISTORY' && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
-                        onPress={() => setViewMode('MY_HISTORY')}
+                        style={[styles.modeTab, viewMode === 'HISTORY' && { borderBottomColor: colors.primary, borderBottomWidth: 2 }]}
+                        onPress={() => setViewMode('HISTORY')}
                     >
-                        <Text style={[styles.modeTabText, { color: viewMode === 'MY_HISTORY' ? colors.primary : colors.textSecondary }]}>My History</Text>
+                        <Text style={[styles.modeTabText, { color: viewMode === 'HISTORY' ? colors.primary : colors.textSecondary }]}>History</Text>
                     </TouchableOpacity>
                 </View>
             )}
@@ -466,7 +479,7 @@ export default function ManageAppraisalsScreen() {
                         />
                     )}
                 </View>
-            ) : (
+            ) : viewMode === 'HISTORY' ? (
                 <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
                     <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
                         {/* Export Buttons */}
@@ -581,6 +594,65 @@ export default function ManageAppraisalsScreen() {
                         </View>
                     </ScrollView>
                 </KeyboardAvoidingView>
+            ) : (
+                <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
+                    <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+                        <View style={styles.infoCard}>
+                            <Ionicons name="information-circle" size={24} color={colors.primary} />
+                            <Text style={[styles.infoText, { color: colors.textSecondary }]}>
+                                Record your daily achievements and any challenges for today.
+                            </Text>
+                        </View>
+
+                        <View style={styles.dateHeader}>
+                            <View style={[styles.dateIconBox, { backgroundColor: colors.primary + '15' }]}>
+                                <Ionicons name="calendar" size={20} color={colors.primary} />
+                            </View>
+                            <Text style={[styles.dateHeaderText, { color: colors.text }]}>
+                                Today: {new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                            </Text>
+                        </View>
+
+                        <View style={styles.formContainer}>
+                            <View style={styles.inputGroup}>
+                                <View style={styles.labelRow}>
+                                    <Text style={[styles.label, { color: colors.text }]}>Achievements</Text>
+                                    {logExists && (
+                                        <View style={[styles.statusBadge, { backgroundColor: colors.successBackground }]}>
+                                            <Text style={[styles.statusBadgeText, { color: colors.success }]}>Submitted</Text>
+                                        </View>
+                                    )}
+                                </View>
+                                <TextInput
+                                    placeholder="What did you accomplish today?"
+                                    multiline
+                                    value={achievements}
+                                    onChangeText={setAchievements}
+                                    style={[styles.textArea, { backgroundColor: colors.card, color: colors.text, borderColor: colors.border, minHeight: 150 }]}
+                                />
+                            </View>
+
+                            <View style={styles.inputGroup}>
+                                <Text style={[styles.label, { color: colors.text }]}>Challenges</Text>
+                                <TextInput
+                                    placeholder="Any blockers or difficulties?"
+                                    multiline
+                                    value={challenges}
+                                    onChangeText={setChallenges}
+                                    style={[styles.textArea, { backgroundColor: colors.card, color: colors.text, borderColor: colors.border, minHeight: 120 }]}
+                                />
+                            </View>
+
+                            <TouchableOpacity
+                                style={[styles.submitButton, { backgroundColor: colors.primary }, isSubmitting && { opacity: 0.7 }]}
+                                onPress={handleSubmit}
+                                disabled={isSubmitting}
+                            >
+                                {isSubmitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitButtonText}>{logExists ? 'Update Today\'s Log' : 'Submit Today\'s Log'}</Text>}
+                            </TouchableOpacity>
+                        </View>
+                    </ScrollView>
+                </KeyboardAvoidingView>
             )}
 
             <CustomAlert visible={alertVisible} title={alertTitle} message={alertMessage} type={alertType} onClose={() => setAlertVisible(false)} />
@@ -621,6 +693,8 @@ const styles = StyleSheet.create({
     statusBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
     statusBadgeText: { fontSize: 10, fontWeight: '700' },
     textArea: { borderRadius: 12, padding: 14, fontSize: 14, borderWidth: 1, minHeight: 100 },
+    infoCard: { flexDirection: 'row', padding: 16, borderRadius: 12, backgroundColor: 'rgba(0, 135, 81, 0.1)', marginBottom: 20, alignItems: 'flex-start' },
+    infoText: { flex: 1, marginLeft: 12, fontSize: 13, lineHeight: 18 },
     submitButton: { borderRadius: 12, height: 52, justifyContent: 'center', alignItems: 'center', marginTop: 10, marginBottom: 30 },
     submitButtonText: { color: '#fff', fontSize: 15, fontWeight: '700' },
     emptyText: { marginTop: 12, fontSize: 14, textAlign: 'center' },
