@@ -2,7 +2,7 @@
 import CustomAlert, { AlertButton, AlertType } from "@/components/CustomAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { clockIn, clockOut, getAttendanceStatus, getBranchLocations, getCurrentUser, getImageUrl, getMyAttendanceMetrics, getStaffAttendance, setAuthToken } from "@/services/api";
+import { clockIn, clockOut, getAttendanceStatus, getBranchLocations, getCurrentUser, getImageUrl, getMyAttendanceMetrics, setAuthToken } from "@/services/api";
 import { getToken, getUserId } from "@/services/auth";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -46,17 +46,6 @@ interface WorkSummary {
     breakTime?: number;
 }
 
-interface StaffAttendance {
-    id: string;
-    userId: string;
-    userName?: string;
-    // status: 'ON_TIME' | 'LATE' | 'ABSENT' | 'PRESENT' | 'EARLY_EXIT' | 'ON_LEAVE'; // Updated to match likely backend values
-    status: string;
-    clockIn: string; // Changed from clock_in_time
-    clockOut?: string; // Changed from clock_out_time
-    hoursWorked?: string | number;
-    branch?: string;
-}
 
 
 
@@ -96,15 +85,12 @@ export default function DashboardScreen() {
     const [metrics, setMetrics] = useState<any>(null);
     const [isManager, setIsManager] = useState(false);
 
-    // Staff attendance data (for CEO/ME_QC)
-    const [staffAttendance, setStaffAttendance] = useState<StaffAttendance[]>([]);
 
 
     const [userBranchId, setUserBranchId] = useState<string | null>(null);
     const [userBranch, setUserBranch] = useState<any>(null); // Store full branch for geofencing
     const [allBranches, setAllBranches] = useState<any[]>([]); // Store all branches for location validation
     const [validBranch, setValidBranch] = useState<any | null>(null); // The branch user is currently at
-    const [loadingStaffData, setLoadingStaffData] = useState(false);
     const [isAtValidLocation, setIsAtValidLocation] = useState<boolean | null>(null); // null = checking, true = valid, false = invalid
     const [locationCheckModalVisible, setLocationCheckModalVisible] = useState(false);
     const [isCheckingLocation, setIsCheckingLocation] = useState(false); // Prevent multiple simultaneous checks
@@ -341,30 +327,6 @@ export default function DashboardScreen() {
                 }
             }
 
-            // 4. Load Staff Attendance (if manager)
-            // Use the bId resolved from user data if available, else state
-            const targetBranchId = bId || userBranchId;
-            const managerRoles = ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'];
-
-            if (userRole && managerRoles.includes(userRole)) {
-                try {
-                    setLoadingStaffData(true);
-                    // Fetch for specific branch if not admin/CEO, or if branch is known
-                    const response = await getStaffAttendance((isAdmin && !targetBranchId) ? undefined : (targetBranchId || undefined)) as any;
-
-                    const responseBody = response?.data;
-                    const records = Array.isArray(responseBody?.data?.records)
-                        ? responseBody.data.records
-                        : (Array.isArray(responseBody) ? responseBody : []);
-
-                    setStaffAttendance(records);
-                } catch (err) {
-                    console.warn("Staff attendance fetch failed", err);
-                    setStaffAttendance([]);
-                } finally {
-                    setLoadingStaffData(false);
-                }
-            }
         } catch (error: any) {
             console.error("Dashboard load error:", error);
             if (error?.response?.status === 401) {
@@ -1229,119 +1191,6 @@ export default function DashboardScreen() {
                 )}
 
 
-                {/* Staff Activity Summary - For Managers & CEO */}
-                {
-                    userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole) && (
-                        <View style={styles.sectionContainer}>
-                            <Text style={styles.sectionHeader}>
-                                {userRole === 'CEO' ? "ORGANIZATION ATTENDANCE REPORT" : "STAFF ACTIVITY SUMMARY"}
-                            </Text>
-
-                            {loadingStaffData ? (
-                                <View style={styles.loadingContainer}>
-                                    <ActivityIndicator size="large" color="#3b82f6" />
-                                    <Text style={styles.loadingText}>Loading report...</Text>
-                                </View>
-                            ) : staffAttendance.length === 0 ? (
-                                <View style={styles.emptyContainer}>
-                                    <Text style={styles.emptyText}>No attendance records today</Text>
-                                </View>
-                            ) : (
-                                <>
-                                    {/* CEO / Super View: Comprehensive List */}
-                                    <View style={[styles.activityCard, { backgroundColor: colors.card, borderColor: colors.border, padding: 0 }]}>
-                                        <View style={[styles.activityCardHeader, { padding: 15, paddingBottom: 10 }]}>
-                                            <Ionicons name="people-outline" size={20} color={colors.primary} />
-                                            <Text style={[styles.activityCardTitle, { color: colors.text }]}>Today&apos;s Attendance</Text>
-                                            <View style={[styles.badgeMini, { backgroundColor: colors.primary }]}>
-                                                <Text style={styles.badgeMiniText}>{staffAttendance.length}</Text>
-                                            </View>
-                                        </View>
-
-                                        {/* List Items */}
-                                        {staffAttendance.map((staff, idx) => {
-                                            // Handle formatting
-                                            const cin = staff.clockIn ? new Date(staff.clockIn) : null;
-                                            const cout = staff.clockOut ? new Date(staff.clockOut) : null;
-                                            const isLate = staff.status === 'LATE';
-
-                                            return (
-                                                <TouchableOpacity
-                                                    key={idx}
-                                                    style={[styles.activityItem, { borderBottomColor: colors.border, paddingHorizontal: 15 }]}
-                                                    onPress={() => {
-                                                        if (staff.userId) {
-                                                            router.push(`/staff-details/${staff.userId}` as any);
-                                                        }
-                                                    }}
-                                                >
-                                                    <View style={styles.staffInfo}>
-                                                        <View style={[styles.statusBadgeLate, { backgroundColor: isLate ? '#dc2626' : '#10b981' }]}>
-                                                            <Text style={styles.badgeDot}>●</Text>
-                                                        </View>
-                                                        <View style={styles.staffDetails}>
-                                                            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                                                                <Text style={[styles.staffName, { color: colors.text }]}>{staff.userName || 'Staff'}</Text>
-                                                                <Text style={{ fontSize: 10, color: colors.textSecondary }}>{staff.branch || ''}</Text>
-                                                            </View>
-
-                                                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
-                                                                <Text style={styles.staffTime}>
-                                                                    In: {cin ? formatTime(cin) : '--:--'}
-                                                                </Text>
-                                                                {cout && (
-                                                                    <Text style={styles.staffTime}>
-                                                                        Out: {formatTime(cout)}
-                                                                    </Text>
-                                                                )}
-                                                                {!cout && (
-                                                                    <Text style={[styles.staffTime, { color: '#d97706' }]}>Active</Text>
-                                                                )}
-                                                            </View>
-
-                                                            {isLate && (
-                                                                <Text style={styles.lateInfo}>
-                                                                    Running Late
-                                                                </Text>
-                                                            )}
-                                                        </View>
-                                                    </View>
-                                                </TouchableOpacity>
-                                            );
-                                        })}
-                                    </View>
-
-                                    {/* Stats Summary Implementation */}
-                                    <View style={[styles.activityCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                                        <View style={styles.activityCardHeader}>
-                                            <Ionicons name="stats-chart-outline" size={20} color="#3b82f6" />
-                                            <Text style={[styles.activityCardTitle, { color: colors.text }]}>Daily Stats</Text>
-                                        </View>
-
-                                        <View style={styles.hoursSummary}>
-                                            <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
-                                                <Text style={styles.statsLabel}>Total Staff</Text>
-                                                <Text style={styles.statsValue}>{staffAttendance.length}</Text>
-                                            </View>
-                                            <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
-                                                <Text style={styles.statsLabel}>Late</Text>
-                                                <Text style={[styles.statsValue, { color: '#dc2626' }]}>
-                                                    {staffAttendance.filter(s => s.status === 'LATE').length}
-                                                </Text>
-                                            </View>
-                                            <View style={[styles.statsBox, { backgroundColor: actualTheme === 'dark' ? '#2d2d2d' : '#f9fafb' }]}>
-                                                <Text style={styles.statsLabel}>Active</Text>
-                                                <Text style={[styles.statsValue, { color: '#059669' }]}>
-                                                    {staffAttendance.filter(s => !s.clockOut).length}
-                                                </Text>
-                                            </View>
-                                        </View>
-                                    </View>
-                                </>
-                            )}
-                        </View>
-                    )
-                }
 
                 {/* Metrics Grid - Only visible to CEO/ME_QC/ADMIN */}
                 {isAdmin && (
@@ -1953,112 +1802,6 @@ const styles = StyleSheet.create({
     emptyText: {
         color: "#9ca3af",
         fontSize: 14,
-    },
-    activityCard: {
-        backgroundColor: "#fff",
-        borderRadius: 8,
-        padding: 15,
-        marginBottom: 15,
-        borderWidth: 1,
-        borderColor: "#e5e7eb",
-    },
-    activityCardHeader: {
-        flexDirection: "row",
-        alignItems: "center",
-        marginBottom: 12,
-    },
-    activityCardTitle: {
-        fontSize: 14,
-        fontWeight: "600",
-        color: "#1f2937",
-        marginLeft: 8,
-        flex: 1,
-    },
-    badgeRed: {
-        backgroundColor: "#fee2e2",
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: 12,
-    },
-    badgeText: {
-        fontSize: 12,
-        fontWeight: "600",
-        color: "#dc2626",
-    },
-    badgeDot: {
-        color: "#fff",
-        fontSize: 6,
-    },
-    activityList: {
-        marginTop: 10,
-    },
-    activityItem: {
-        paddingVertical: 10,
-        borderBottomWidth: 1,
-        borderBottomColor: "#f3f4f6",
-    },
-    staffInfo: {
-        flexDirection: "row",
-        alignItems: "flex-start",
-    },
-    statusBadgeLate: {
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        backgroundColor: "#dc2626",
-        marginRight: 10,
-        marginTop: 2,
-    },
-    staffDetails: {
-        flex: 1,
-    },
-    staffName: {
-        fontSize: 13,
-        fontWeight: "600",
-        color: "#1f2937",
-    },
-    staffTime: {
-        fontSize: 12,
-        color: "#6b7280",
-        marginTop: 2,
-    },
-    lateInfo: {
-        fontSize: 12,
-        color: "#dc2626",
-        fontWeight: "500",
-        marginTop: 4,
-    },
-    noDataText: {
-        fontSize: 13,
-        color: "#10b981",
-        textAlign: "center",
-        paddingVertical: 10,
-        fontWeight: "500",
-    },
-    hoursSummary: {
-        flexDirection: "row",
-        justifyContent: "space-between",
-        marginTop: 10,
-    },
-    statsBox: {
-        flex: 1,
-        backgroundColor: "#f9fafb",
-        paddingVertical: 12,
-        paddingHorizontal: 10,
-        borderRadius: 6,
-        marginHorizontal: 4,
-        alignItems: "center",
-    },
-    statsLabel: {
-        fontSize: 11,
-        color: "#6b7280",
-        marginBottom: 4,
-        fontWeight: "500",
-    },
-    statsValue: {
-        fontSize: 16,
-        fontWeight: "700",
-        color: "#3b82f6",
     },
     // Drawer Styles
     drawerOverlay: {
