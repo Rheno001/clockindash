@@ -36,7 +36,7 @@ export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
                 setThemeState(savedTheme as Theme);
             }
         } catch (error) {
-            console.log('Failed to load theme preference', error);
+            
         }
     };
 
@@ -45,7 +45,7 @@ export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
         try {
             await SecureStore.setItemAsync('user_theme_preference', newTheme);
         } catch (error) {
-            console.log('Failed to save theme preference', error);
+            
         }
     }, []);
 

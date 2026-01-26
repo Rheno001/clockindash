@@ -97,7 +97,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const isSplashScreen = leafSegment === 'index' || !leafSegment;
 
         // Debug log to trace navigation state during potential freezes
-        // console.log(`AuthGuard: segment=${leafSegment}, auth=${isAuthenticated}, public=${isPublicPage}`);
+        // 
 
         const isPublicPage = isLoginPage || isSplashScreen;
 

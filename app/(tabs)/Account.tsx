@@ -82,14 +82,14 @@ export default function AccountScreen() {
             }
             setAuthToken(token);
 
-            console.log("Loading user profile...");
+            
 
             let profile = null;
 
             // Strategy 1: Try /api/users/me (Primary)
             try {
                 const response = await getCurrentUser() as any;
-                console.log("Response from /api/users/me received");
+                
 
                 if (response?.data?.data) {
                     profile = response.data.data;
@@ -100,20 +100,20 @@ export default function AccountScreen() {
                 }
 
                 if (profile && (profile.id || profile._id || profile.name)) {
-                    console.log("✓ Profile loaded from /api/users/me");
+                    
                 } else {
                     throw new Error("Invalid profile data from /api/users/me");
                 }
             } catch (meErr: any) {
-                console.log("/api/users/me failed, trying JWT decode...", meErr?.message);
+                
 
                 // Strategy 2: Decode JWT token and use that ID (Fallback)
                 try {
                     const decodedToken = decodeJWT(token);
                     if (decodedToken?.id) {
-                        console.log("Decoded user ID from token:", decodedToken.id);
+                        
                         const tokenUserResponse = await getUserById(decodedToken.id) as any;
-                        console.log("Response from /api/users/{tokenId} received");
+                        
 
                         if (tokenUserResponse?.data?.data) {
                             profile = tokenUserResponse.data.data;
@@ -124,7 +124,7 @@ export default function AccountScreen() {
                         }
 
                         if (profile && (profile.id || profile._id || profile.name)) {
-                            console.log("✓ Profile loaded from JWT token user ID");
+                            
                         }
                     } else {
                         throw new Error("Could not decode user ID from token");
@@ -137,8 +137,8 @@ export default function AccountScreen() {
 
             if (profile && (profile.id || profile._id || profile.name)) {
                 setUserProfile(profile);
-                console.log("✅ User Profile successfully loaded!");
-                console.log("User:", profile.name, "| Role:", profile.role);
+                
+                
             } else {
                 console.error("❌ Profile data invalid:", profile);
                 throw new Error("No valid profile data received");

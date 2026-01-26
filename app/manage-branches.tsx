@@ -70,11 +70,11 @@ export default function BranchesScreen() {
                 return;
             }
 
-            console.log("🔑 Using active session token...");
+            
             setAuthToken(token);
 
-            console.log("📡 Fetching all branches...");
-            console.log("📡 Fetching all branches...");
+            
+            
             let response;
             try {
                 response = await getBranches();
@@ -83,12 +83,12 @@ export default function BranchesScreen() {
             }
 
             if (!response) {
-                console.log("⚠️ Attempting fallback fetch...");
+                
                 const { api } = await import('@/services/api');
                 response = await api.get('/api/branches');
             }
 
-            console.log("📦 Response received");
+            
 
             let branchesData: Branch[] = [];
 
@@ -112,7 +112,7 @@ export default function BranchesScreen() {
                 }
             }
 
-            console.log(`✅ Loaded ${branchesData.length} branches. Fetching employees for each...`);
+            
 
             // Fetch employees for each branch
             const branchesWithEmployees = await Promise.all(
@@ -142,7 +142,7 @@ export default function BranchesScreen() {
             // Log each branch with employee count
             branchesWithEmployees.forEach((branch, index) => {
                 const employeeCount = branch.employees?.total || branch.employees?.count || branch.employees?.data?.length || 0;
-                console.log(`${index + 1}. ${branch.name} - ${employeeCount} employees`);
+                
             });
 
         } catch (err: any) {

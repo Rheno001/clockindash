@@ -97,7 +97,7 @@ export default function MessageManagementScreen() {
             const threads = res.data?.data || res.data || [];
             setInboxThreads(threads);
         } catch (e) {
-            console.log("Error fetching inbox", e);
+            
         }
     };
 
@@ -111,7 +111,7 @@ export default function MessageManagementScreen() {
                 setUsers(allUsers.filter((u: any) => u.id !== myUserId));
             }
         } catch (e) {
-            console.log("Error fetching users", e);
+            
         } finally {
             setLoading(false);
         }
@@ -134,7 +134,7 @@ export default function MessageManagementScreen() {
                 setTimeout(() => flatListRef.current?.scrollToEnd({ animated: false }), 200);
             }
         } catch (e) {
-            console.log("Error fetching conversation", e);
+            
         } finally {
             if (showLoading) setLoading(false);
         }

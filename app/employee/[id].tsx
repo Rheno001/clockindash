@@ -40,12 +40,12 @@ export default function EmployeeDetailsScreen() {
             // Don't set loading to true if we already have data (silent update)
             if (!employee) setLoading(true);
 
-            console.log(`Fetching fresh details for employee ID: ${id}`);
+            
             // Try the correct endpoint directly
             const response = await api.get(`/api/lookups/users/${id}`);
             const data = response.data;
 
-            console.log("Fresh Employee Details:", data);
+            
             const responseData = data as any;
             const freshData = responseData.data || responseData;
 

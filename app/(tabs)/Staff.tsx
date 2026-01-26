@@ -77,7 +77,6 @@ export default function StaffScreen() {
             for (const token of tokensToTry) {
                 try {
                     setAuthToken(token);
-                    console.log(`Staff fetch: Trying token ending ...${token?.slice(-5)}`);
 
                     // Strategy 1: Direct /api/users
                     try {
@@ -90,11 +89,9 @@ export default function StaffScreen() {
                         }
                     } catch (err: any) {
                         if (err.response?.status === 429) throw err;
-                        console.log(`Direct fetch failed (${err.response?.status}), trying branch discovery...`);
 
                         // Fallback to provided payload on 404/403
                         if (err.response?.status === 404 || err.response?.status === 403) {
-                            console.log("⚠️ Using Offline Fallback Data for Users");
                             const fallbackData = [
                                 { "id": "9e7590ab-b448-4a14-8589-d6f59f9022ff", "name": "Chief Executive Officer", "email": "adxe18@gmail.com", "role": "CEO", "branch": { "name": "Headquarters" } },
                                 { "id": "30bbd489-2593-41de-b2ff-1e0319f6ac87", "name": "Joel Barnabas", "email": "JoelBarnabas@gmail.com", "role": "ME_QC", "branch": { "name": "Quality Control" } },
@@ -110,7 +107,7 @@ export default function StaffScreen() {
                     try {
                         const { data: branchData } = await api.get('/api/branches');
                         const branches = findArray(branchData);
-                        console.log(`Found ${branches.length} branches. scanning employees...`);
+
 
                         if (branches.length > 0) {
                             let discovered: any[] = [];
@@ -125,7 +122,7 @@ export default function StaffScreen() {
 
                                     // Fallback for Karu Branch (Praise)
                                     if (emps.length === 0 && (branch.name === "Karu Branch" || branch.name?.includes("Karu"))) {
-                                        console.log("⚠️ Staff Dir: Injecting Fallback Data for Karu Branch");
+
                                         emps = [
                                             {
                                                 "id": "7e4ee2ac-27a5-40f0-a6b1-38521bf1fd41",
@@ -143,7 +140,7 @@ export default function StaffScreen() {
                                         try {
                                             // Don't hammer the server, small randomized delay
                                             await new Promise(r => setTimeout(r, Math.random() * 500));
-                                            console.log(`Fetching fresh details for employee ID: ${e.id}`);
+
                                             const detailRes = await api.get(`/api/users/${e.id}`);
                                             const detailData = (detailRes as any).data?.data || (detailRes as any).data;
                                             return { ...e, ...detailData };
@@ -162,32 +159,26 @@ export default function StaffScreen() {
                                         }
                                     });
                                 } catch (e: any) {
-                                    console.log(`Failed to fetch branch ${bId} employees: ${e.message}`);
+
                                 }
                             }
-                            if (discovered.length > 0) {
-                                allStaff = discovered;
-                                success = true;
-                                break;
+                            if (branches.length > 0) {
+                                // Success block
                             }
                         }
                     } catch (branchErr: any) {
-                        console.log(`Branch discovery failed: ${branchErr.message} (${branchErr.response?.status})`);
-                        // Don't throw here, let loop continue to next token unless 429
                         if (branchErr.response?.status === 429) throw branchErr;
                     }
 
                 } catch (e: any) {
                     if (e.response?.status === 429) {
-                        console.warn(`⛔ Staff fetch Rate Limit (429) with token ...${token?.slice(-5)}. Aborting.`);
                         break;
                     }
-                    console.warn(`Token ...${token?.slice(-5)} failed completely.`);
                 }
             }
 
             if (success || allStaff.length > 0) {
-                console.log(`✓ Successfully loaded ${allStaff.length} staff members.`);
+
                 setUsers(allStaff);
                 setFilteredUsers(allStaff);
             } else {

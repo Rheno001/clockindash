@@ -58,7 +58,7 @@ export default function TicketScreen() {
                 const userRes = await getCurrentUser();
                 currentUser = userRes.data?.data || userRes.data;
             } catch (e) {
-                console.log("Could not fetch current user details, using available storage IDs");
+                
             }
 
             if (!token) {
@@ -103,7 +103,7 @@ export default function TicketScreen() {
         } catch (error: any) {
             console.error("Failed to fetch tickets:", error);
             if (error.response?.status === 404) {
-                console.log("No tickets found for this user.");
+                
                 setTickets([]);
             } else {
                 Alert.alert("Error", "Could not load your tickets. Please try again later.");

@@ -77,7 +77,7 @@ export default function DepartmentManagementScreen() {
         try {
             setLoading(true);
             const { data } = await getDepartments() as any;
-            console.log("Departments data:", data);
+            
             const deptList = Array.isArray(data) ? data : (data.data || []);
             setDepartments(deptList);
         } catch (error: any) {
@@ -117,10 +117,10 @@ export default function DepartmentManagementScreen() {
                 return;
             }
 
-            console.log("Creating department with current user's token");
+            
 
             const { data } = await createDepartment({ name: newDepartmentName.trim() }) as any;
-            console.log("Created department:", data);
+            
 
             showAlert("Success", "Department created successfully", "success");
             setNewDepartmentName('');
@@ -191,7 +191,7 @@ export default function DepartmentManagementScreen() {
             const deptData = resData.data || resData;
             const userList = deptData.employees?.data || deptData.employees || [];
 
-            console.log(`Found ${userList.length} employees in department details for ${deptId}`);
+            
             setUsers(userList);
             setFilteredUsers(userList);
         } catch (error) {
@@ -245,7 +245,7 @@ export default function DepartmentManagementScreen() {
             setSettingHead(true);
             const sessionToken = await getToken();
 
-            console.log(`Setting head for ${selectedDept.name} using active session...`);
+            
 
             await setDepartmentHead({
                 department_id: selectedDept.id,

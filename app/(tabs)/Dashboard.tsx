@@ -1,4 +1,4 @@
-import AuthenticatedImage from "@/components/AuthenticatedImage";
+﻿import AuthenticatedImage from "@/components/AuthenticatedImage";
 import CustomAlert, { AlertButton, AlertType } from "@/components/CustomAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -168,16 +168,12 @@ export default function DashboardScreen() {
                     const branches = JSON.parse(cachedBranches);
                     if (Array.isArray(branches) && branches.length > 0) {
                         setAllBranches(branches);
-                        console.log(`[Branch Cache] Loaded ${branches.length} branches from cache (age: ${Math.round(cacheAge / 60000)}min)`);
-                        return true;
+                        setIsManager(true);
                     }
-                } else {
-                    console.log(`[Branch Cache] Cache expired (age: ${Math.round(cacheAge / 3600000)}h), will fetch fresh data`);
                 }
             }
             return false;
         } catch (error) {
-            console.warn("[Branch Cache] Error loading from cache:", error);
             return false;
         }
     };
@@ -189,7 +185,7 @@ export default function DashboardScreen() {
         try {
             await AsyncStorage.setItem(BRANCH_CACHE_KEY, JSON.stringify(branches));
             await AsyncStorage.setItem(BRANCH_CACHE_TIMESTAMP_KEY, Date.now().toString());
-            console.log(`[Branch Cache] Saved ${branches.length} branches to cache`);
+
         } catch (error) {
             console.warn("[Branch Cache] Error saving to cache:", error);
         }
@@ -201,7 +197,7 @@ export default function DashboardScreen() {
      */
     const fetchAndCacheBranches = async (): Promise<boolean> => {
         try {
-            console.log("[Branch API] Fetching branches from server...");
+
             const branchesRes = await getBranchLocations() as any;
             const branchesData = branchesRes?.data?.data || branchesRes?.data || [];
 
@@ -216,7 +212,7 @@ export default function DashboardScreen() {
 
                 setAllBranches(normalizedBranches);
                 await saveBranchesToCache(normalizedBranches);
-                console.log(`[Branch API] Loaded and cached ${normalizedBranches.length} branches`);
+
                 return true;
             }
             return false;
@@ -283,21 +279,24 @@ export default function DashboardScreen() {
                         }
                     }
                 } catch (e: any) {
-                    console.log("User fetch failed", e);
                     if (e?.response?.status === 401) {
                         logout();
                         return;
+                    }
+                    if (e.response?.status === 429) {
+                        // Handle rate limiting, maybe show a message or retry later
+                        console.warn("Rate limit exceeded for user data fetch.");
+                        return; // Stop further execution in this fetchData call
                     }
                 }
             }
 
             // 2. Load Attendance Status
             try {
-                console.log("[Dashboard] Fetching attendance status...");
+
                 const statusRes = await getAttendanceStatus() as any;
-                console.log("[Dashboard] Attendance status response:", JSON.stringify(statusRes?.data, null, 2));
                 const statusData = statusRes?.data?.data || statusRes?.data || statusRes;
-                console.log("[Dashboard] Parsed status data:", statusData);
+
                 if (statusData?.isClockedIn !== undefined) {
                     setIsClockedIn(statusData.isClockedIn);
                     setClockInTime(statusData?.clockInTime || statusData?.clock_in_time || null);
@@ -311,17 +310,14 @@ export default function DashboardScreen() {
                     } else {
                         setHasClockedOutToday(false);
                     }
-
-                    console.log(`[Dashboard] Set clocked in: ${statusData.isClockedIn}, time: ${statusData?.clockInTime || statusData?.clock_in_time}`);
                 } else {
-                    console.log("[Dashboard] isClockedIn not found in response, defaulting to false");
                     setIsClockedIn(false);
                     setClockInTime(null);
                     setClockOutTime(null);
                     setHasClockedOutToday(false);
                 }
             } catch (e: any) {
-                console.log("[Dashboard] Status fetch failed:", e?.message, e?.response?.data);
+
                 // Don't logout on attendance status failure, just assume not clocked in
                 setIsClockedIn(false);
                 setClockInTime(null);
@@ -341,7 +337,7 @@ export default function DashboardScreen() {
                         setMetrics(metricsData);
                     }
                 } catch (e) {
-                    console.log("Metrics fetch failed", e);
+
                 }
             }
 
@@ -403,11 +399,11 @@ export default function DashboardScreen() {
 
 
     const getLocation = async () => {
-        console.log("[Location] Starting location fetch...");
+
         try {
             // 1. Check if location services are enabled
             const enabled = await Location.hasServicesEnabledAsync();
-            console.log("[Location] Services enabled:", enabled);
+
             if (!enabled) {
                 showAlert(
                     "GPS Required",
@@ -419,7 +415,7 @@ export default function DashboardScreen() {
                             style: "default",
                             onPress: () => {
                                 if (Platform.OS === 'android') {
-                                    Location.enableNetworkProviderAsync().catch((e) => console.log("[Location] Enable provider error:", e));
+                                    Location.enableNetworkProviderAsync().catch((e) => console.error("Error enabling network provider:", e));
                                 }
                             }
                         },
@@ -431,7 +427,7 @@ export default function DashboardScreen() {
 
             // 2. Request permissions
             const { status } = await Location.requestForegroundPermissionsAsync();
-            console.log("[Location] Permission status:", status);
+
             if (status !== 'granted') {
                 showAlert(
                     'Permission Denied',
@@ -454,30 +450,30 @@ export default function DashboardScreen() {
             };
 
             try {
-                console.log("[Location] Strategy 1: High Accuracy (15s timeout)...");
+                console.log("[Location] Attempting high accuracy...");
                 location = await fetchWithTimeout({
                     accuracy: Location.Accuracy.High,
                     timeInterval: 0, // Force immediate fresh reading
                 }, 15000);
-                console.log("[Location] Strategy 1 Success");
+
             } catch (highErr: any) {
                 console.warn("[Location] Strategy 1 failed:", highErr?.message || highErr);
                 try {
-                    console.log("[Location] Strategy 2: Balanced Accuracy (15s timeout)...");
+                    console.log("[Location] Attempting balanced accuracy...");
                     location = await fetchWithTimeout({
                         accuracy: Location.Accuracy.Balanced,
                         timeInterval: 0, // Force immediate fresh reading
                     }, 15000);
-                    console.log("[Location] Strategy 2 Success");
+
                 } catch (balancedErr: any) {
                     console.warn("[Location] Strategy 2 failed:", balancedErr?.message || balancedErr);
                     try {
-                        console.log("[Location] Strategy 3: Low Accuracy - Current Position Only (20s timeout)...");
+                        console.log("[Location] Attempting low accuracy...");
                         location = await fetchWithTimeout({
                             accuracy: Location.Accuracy.Low,
                             timeInterval: 0, // Force immediate fresh reading
                         }, 20000);
-                        console.log("[Location] Strategy 3 Success");
+
                     } catch (lowErr: any) {
                         console.error("[Location] All strategies failed:", lowErr?.message || lowErr);
                         throw new Error("Unable to get current GPS location. Please ensure GPS is enabled and you have a clear view of the sky.");
@@ -489,7 +485,7 @@ export default function DashboardScreen() {
                 throw new Error("Device could not determine current location. Please check your GPS settings.");
             }
 
-            console.log("[Location] Final Coordinates:", location.coords.latitude.toFixed(5), location.coords.longitude.toFixed(5));
+            console.log(`[Location] Got location: ${location.coords.latitude.toFixed(5)}, ${location.coords.longitude.toFixed(5)}`);
             return location;
         } catch (error: any) {
             console.error("[Location] Critical Error:", error);
@@ -524,12 +520,12 @@ export default function DashboardScreen() {
     const checkUserLocationValidity = async () => {
         // Prevent multiple simultaneous checks
         if (locationCheckInProgress.current) {
-            console.log("[Location Check] Already in progress, skipping...");
+            console.log("[Location Check] Already in progress, skipping.");
             return;
         }
 
         if (!allBranches || allBranches.length === 0) {
-            console.log("[Location Check] No branches available for validation");
+            console.warn("[Location Check] No branch data available for validation.");
             setIsAtValidLocation(null);
             setLocationError("No branch data available");
             return;
@@ -549,8 +545,8 @@ export default function DashboardScreen() {
                 return;
             }
 
-            console.log(`[Location Check] User coordinates: ${location.coords.latitude.toFixed(5)}, ${location.coords.longitude.toFixed(5)}`);
-            console.log(`[Location Check] Checking against ${allBranches.length} branches...`);
+            console.log(`[Location Check] User at: ${location.coords.latitude.toFixed(5)}, ${location.coords.longitude.toFixed(5)}`);
+
 
             // Check against ALL branches
             let foundValidBranch = null;
@@ -564,7 +560,6 @@ export default function DashboardScreen() {
                 const branchLong = typeof branch.gps_long === 'number' ? branch.gps_long : parseFloat(String(branch.gps_long));
 
                 if (isNaN(branchLat) || isNaN(branchLong) || branchLat === 0 || branchLong === 0) {
-                    console.log(`[Location Check] Skipping branch ${branch.name}: Invalid GPS (${branch.gps_lat}, ${branch.gps_long})`);
                     continue;
                 }
 
@@ -579,8 +574,6 @@ export default function DashboardScreen() {
                 // to account for GPS inaccuracies, especially indoors and GPS drift.
                 const backendRadius = typeof branch.radius_meters === 'number' ? branch.radius_meters : 200;
                 const allowedRadius = Math.max(backendRadius, 200);
-
-                console.log(`[Location Check] Branch: ${branch.name}, Distance: ${Math.round(distance)}m, Allowed: ${allowedRadius}m`);
 
                 // Track closest branch for debugging
                 if (distance < closestDistance) {
@@ -599,12 +592,12 @@ export default function DashboardScreen() {
             setValidBranch(foundValidBranch);
 
             if (foundValidBranch) {
-                console.log(`[Location Check] ✅ Valid at branch: ${foundValidBranch.name}, Distance: ${Math.round(minDistance)}m`);
+                console.log(`[Location Check] Valid location found: ${foundValidBranch.name} (${Math.round(minDistance)}m)`);
             } else {
                 const errorMsg = closestBranch
                     ? `Closest branch: ${closestBranch.name} (${Math.round(closestDistance)}m away, needs to be within ${closestBranch.radius_meters || 100}m)`
                     : "No branches with valid GPS coordinates found";
-                console.log(`[Location Check]  Not within any branch premises. ${errorMsg}`);
+                console.warn(`[Location Check] Out of range. ${errorMsg}`);
                 setLocationError(errorMsg);
             }
         } catch (error: any) {
@@ -620,7 +613,7 @@ export default function DashboardScreen() {
 
 
     const handleAttendanceAction = async () => {
-        console.log("[Attendance] Action started. isClockedIn:", isClockedIn);
+        console.log("[Attendance Action] Initiated.");
 
         // First check if user is at a valid location
         if (isAtValidLocation === false) {
@@ -678,9 +671,9 @@ export default function DashboardScreen() {
                 }
 
                 setValidBranch(foundValidBranch);
-                console.log(`[Attendance] Final geofencing check: Valid at ${foundValidBranch.name}, Distance: ${Math.round(minDistance)}m`);
+                console.log(`[Attendance] Final geofence check passed. At ${foundValidBranch.name} (${Math.round(minDistance)}m)`);
             } else {
-                console.log("[Attendance] No branches available for geofencing check");
+                console.warn("[Attendance] No branch data for geofencing. Proceeding without location validation.");
                 showAlert(
                     "Location Verification Skipped",
                     "Branch location data is not configured. Contact your administrator.",
@@ -701,11 +694,11 @@ export default function DashboardScreen() {
                             text: "Confirm",
                             style: "destructive",
                             onPress: async () => {
-                                console.log("[Attendance] Clock-out confirmed");
+                                console.log("[Attendance] Clocking out...");
                                 setActionLoading(true);
                                 try {
                                     const response = await clockOut({ latitude: location.coords.latitude, longitude: location.coords.longitude }) as any;
-                                    console.log("[Attendance] Clock-out API response:", JSON.stringify(response?.data, null, 2));
+                                    console.log("[Attendance] Clock-out API response:", response?.data);
 
                                     setIsClockedIn(false);
                                     setClockInTime(null);
@@ -746,10 +739,10 @@ export default function DashboardScreen() {
                 );
             } else {
                 // Clock In Logic
-                console.log("[Attendance] Attempting Clock-in API call...");
+                console.log("[Attendance] Clocking in...");
                 try {
                     const response = await clockIn({ latitude: location.coords.latitude, longitude: location.coords.longitude }) as any;
-                    console.log("[Attendance] Clock-in API response:", JSON.stringify(response?.data, null, 2));
+                    console.log("[Attendance] Clock-in API response:", response?.data);
 
                     const responseData = response?.data;
                     if (!responseData) {

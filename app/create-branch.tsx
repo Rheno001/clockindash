@@ -91,7 +91,7 @@ export default function CreateBranchScreen() {
                 try {
                     await Location.enableNetworkProviderAsync();
                 } catch (e) {
-                    console.log("Network provider enablement failed or already on:", e);
+                    
                 }
             }
 
@@ -111,7 +111,7 @@ export default function CreateBranchScreen() {
 
             for (const accuracy of accuracyLevels) {
                 try {
-                    console.log(`Attempting to fetch fresh location with accuracy: ${accuracy}`);
+                    
                     freshLoc = await Location.getCurrentPositionAsync({
                         accuracy: accuracy,
                         mayShowUserSettingsDialog: true,
@@ -154,7 +154,7 @@ export default function CreateBranchScreen() {
 
             if (reverseGeocoded.length > 0) {
                 const details = reverseGeocoded[0];
-                console.log("Reverse Geocoded:", details);
+                
 
                 const street = details.street || details.name || "Unknown Street";
                 const city = details.city || details.subregion || details.region || "Unknown City";
@@ -194,9 +194,9 @@ export default function CreateBranchScreen() {
                 radius_meters: "50"
             };
 
-            console.log("Creating branch with payload:", payload);
+            
             const { data } = await createBranch(payload);
-            console.log("Branch created:", data);
+            
 
             Alert.alert(
                 "🎉 Success!",

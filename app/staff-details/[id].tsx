@@ -142,7 +142,7 @@ export default function StaffDetailsScreen() {
                     }
                 }
             } catch (err) {
-                console.log("Failed to fetch user metrics", err);
+                
             }
 
             // 3. Fetch Tickets
@@ -154,7 +154,7 @@ export default function StaffDetailsScreen() {
                     setTickets(userTickets);
                 }
             } catch (err) {
-                console.log("Failed to fetch tickets", err);
+                
             }
 
             // 4. Fetch Leave Requests (Permissions)
@@ -166,7 +166,7 @@ export default function StaffDetailsScreen() {
                     }
                 }
             } catch (err) {
-                console.log("Failed to fetch leave requests", err);
+                
             }
 
         } catch (error: any) {

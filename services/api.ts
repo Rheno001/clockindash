@@ -7,8 +7,8 @@ const LOCAL_URL = "http://192.168.1.100:5500"; // Typical local IP, change as ne
 
 export const BASE_URL = (process.env?.API_BASE_URL as string) || (process.env?.REACT_NATIVE_API_BASE_URL as string) || PRIMARY_URL;
 
-console.log('--- API CONFIGURATION ---');
-console.log('Target BASE_URL:', BASE_URL);
+
+
 
 /**
  * Helper to ensure image URLs are absolute and use the correct base URL
@@ -32,7 +32,7 @@ export const getImageUrl = (url?: string | null) => {
 
   // Log only profile/upload related URLs
   if (cleanPath.includes('profiles') || cleanPath.includes('uploads')) {
-    console.log(`[getImageUrl] Resolved: ${trimmedUrl} -> ${finalUrl}`);
+
   }
 
   return finalUrl;
@@ -45,9 +45,8 @@ export const api = axios.create({
 
 // Add request interceptor for debugging
 api.interceptors.request.use(request => {
-  console.log(`[API Request] ${request.method?.toUpperCase()} ${request.url}`);
   if (request.data instanceof FormData) {
-    console.log('[API Request] Sending FormData payload');
+
   }
   return request;
 }, error => {
@@ -67,7 +66,7 @@ export const getStaffAppraisals = (params: { month: number; year: number }) =>
 
 // Add response interceptor for debugging
 api.interceptors.response.use(response => {
-  console.log(`[API Response] ${response.status} from ${response.config.url}`);
+
   return response;
 }, error => {
   if (error.response) {

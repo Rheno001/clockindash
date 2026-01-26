@@ -233,10 +233,10 @@ const RegistrationScreen = () => {
         };
 
         formData.append('profile_pic', fileObj as any);
-        console.log("Attached profile_pic:", fileObj.name);
+        
       }
 
-      console.log("Submitting registration to:", api.defaults.baseURL);
+      
 
       const response = await register(formData);
       const { data } = response;

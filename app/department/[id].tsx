@@ -50,11 +50,10 @@ export default function DepartmentDetailScreen() {
         try {
             setLoading(true);
 
-            console.log(`Fetching details for department ID: ${departmentId}`);
+
             const { getDepartmentDetails } = await import('@/services/api');
 
             const response = await getDepartmentDetails(departmentId) as any;
-            console.log("Department details response:", JSON.stringify(response.data, null, 2));
 
             // Parse the response structure: data.employees.data contains the array
             const departmentData = response.data?.data || response.data;
@@ -74,7 +73,7 @@ export default function DepartmentDetailScreen() {
                 }
             }
 
-            console.log(`Found ${employeesList.length} employees in department`);
+
             setUsers(employeesList);
 
         } catch (error: any) {
