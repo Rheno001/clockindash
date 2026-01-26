@@ -1,15 +1,16 @@
 {
   "expo": {
-    "name": "MyApp",
-    "slug": "MyApp",
+    "name": "URNI",
+    "slug": "URNI",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "myapp",
+    "scheme": "urni",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.exclusiveng.appURNI"
     },
     "android": {
       "adaptiveIcon": {
@@ -19,7 +20,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.exclusiveng.appURNI"
     },
     "web": {
       "output": "static",
@@ -46,6 +48,19 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "8e21a0a2-3983-452d-b60a-546551f21dc2"
+      }
+    },
+    "owner": "exclusiveng",
+    "updates": {
+      "url": "https://u.expo.dev/8e21a0a2-3983-452d-b60a-546551f21dc2"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
     }
   }
 }
