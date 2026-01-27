@@ -511,10 +511,28 @@ export default function ManageAppraisalsScreen() {
                 spacing: { after: 200, before: 200 }
             }));
 
+            const missedDays = daysInMonth - totalDays;
+
             children.push(new Paragraph({
                 children: [
-                    new TextRun({ text: "Total Entries Submitted:  ", bold: true }),
-                    new TextRun({ text: `${totalDays} out of ${daysInMonth} days` })
+                    new TextRun({ text: "Total Days in Month:  ", bold: true }),
+                    new TextRun({ text: `${daysInMonth} days` })
+                ],
+                spacing: { after: 100 }
+            }));
+
+            children.push(new Paragraph({
+                children: [
+                    new TextRun({ text: "Entries Submitted:  ", bold: true }),
+                    new TextRun({ text: `${totalDays} days` })
+                ],
+                spacing: { after: 100 }
+            }));
+
+            children.push(new Paragraph({
+                children: [
+                    new TextRun({ text: "Days Without Entry:  ", bold: true }),
+                    new TextRun({ text: `${missedDays} days`, color: missedDays > 0 ? "C44E00" : "0F7C41" })
                 ],
                 spacing: { after: 100 }
             }));
@@ -522,37 +540,52 @@ export default function ManageAppraisalsScreen() {
             children.push(new Paragraph({
                 children: [
                     new TextRun({ text: "Completion Rate:  ", bold: true }),
-                    new TextRun({ text: `${completionRate}%` })
+                    new TextRun({ text: `${completionRate}%`, color: parseFloat(completionRate) >= 80 ? "0F7C41" : "C44E00" })
                 ],
                 spacing: { after: 300 }
             }));
 
             children.push(new Paragraph({
-                text: "This report contains a comprehensive record of daily achievements and challenges for the specified period. Each entry documents the employee's contributions, obstacles encountered, and progress made towards organizational objectives.",
+                text: "This comprehensive report provides a complete day-by-day summary of all activities for the specified month. Each day includes recorded achievements and challenges, or indicates when no activity was logged.",
                 spacing: { after: 400 }
             }));
 
-            // ========== DAILY ENTRIES SECTION ==========
+            // ========== COMPLETE MONTHLY SUMMARY ==========
             children.push(new Paragraph({
-                text: "DAILY APPRAISAL ENTRIES",
+                text: "COMPLETE MONTHLY SUMMARY",
                 heading: HeadingLevel.HEADING_1,
                 spacing: { after: 300, before: 400 }
             }));
 
-            // Sort logs by date
-            const sortedLogs = [...logs].sort((a, b) =>
-                new Date(a.date).getTime() - new Date(b.date).getTime()
-            );
+            children.push(new Paragraph({
+                text: "The following section contains a day-by-day breakdown of all activities for the entire month:",
+                spacing: { after: 400 },
+                italics: true
+            }));
 
-            // Add each log entry
-            sortedLogs.forEach((log, index) => {
-                const logDate = new Date(log.date);
-                const dayName = logDate.toLocaleDateString('en-US', { weekday: 'long' });
-                const formattedDate = logDate.toLocaleDateString('en-US', {
+            // Create a map of logs by date for quick lookup
+            const logsByDate = new Map();
+            logs.forEach(log => {
+                logsByDate.set(log.date, log);
+            });
+
+            // Generate entries for EVERY day of the month
+            for (let day = 1; day <= daysInMonth; day++) {
+                const dayStr = day < 10 ? `0${day}` : `${day}`;
+                const monthStr = (month + 1) < 10 ? `0${month + 1}` : `${month + 1}`;
+                const dateKey = `${year}-${monthStr}-${dayStr}`;
+
+                const currentDate = new Date(year, month, day);
+                const dayName = currentDate.toLocaleDateString('en-US', { weekday: 'long' });
+                const formattedDate = currentDate.toLocaleDateString('en-US', {
                     year: 'numeric',
                     month: 'long',
                     day: 'numeric'
                 });
+
+                const log = logsByDate.get(dateKey);
+                const isWeekend = dayName === 'Saturday' || dayName === 'Sunday';
+                const hasEntry = !!log;
 
                 // Entry Header with Date
                 children.push(new Paragraph({
@@ -561,67 +594,103 @@ export default function ManageAppraisalsScreen() {
                             text: `${dayName}, ${formattedDate}`,
                             bold: true,
                             size: 26,
-                            color: "2E5090"
+                            color: isWeekend ? "9CA3AF" : "2E5090"
+                        }),
+                        new TextRun({
+                            text: isWeekend ? "  [Weekend]" : (hasEntry ? "  ✓" : "  ✗"),
+                            bold: true,
+                            size: 22,
+                            color: isWeekend ? "9CA3AF" : (hasEntry ? "0F7C41" : "DC2626")
                         })
                     ],
                     spacing: { before: 300, after: 150 },
                     border: {
                         bottom: {
-                            color: "2E5090",
+                            color: isWeekend ? "E5E7EB" : (hasEntry ? "2E5090" : "FCA5A5"),
                             space: 1,
                             style: "single",
                             size: 6
                         }
+                    },
+                    shading: isWeekend ? {
+                        fill: "F9FAFB",
+                        type: "clear"
+                    } : undefined
+                }));
+
+                if (hasEntry) {
+                    // Achievements Section
+                    children.push(new Paragraph({
+                        children: [
+                            new TextRun({
+                                text: "✓ ACHIEVEMENTS",
+                                bold: true,
+                                size: 22,
+                                color: "0F7C41"
+                            })
+                        ],
+                        spacing: { before: 200, after: 100 }
+                    }));
+
+                    children.push(new Paragraph({
+                        text: log.achievements || "No achievements recorded",
+                        spacing: { after: 200, before: 50 },
+                        indent: { left: 360 }
+                    }));
+
+                    // Challenges Section
+                    children.push(new Paragraph({
+                        children: [
+                            new TextRun({
+                                text: "⚠ CHALLENGES",
+                                bold: true,
+                                size: 22,
+                                color: "C44E00"
+                            })
+                        ],
+                        spacing: { before: 100, after: 100 }
+                    }));
+
+                    children.push(new Paragraph({
+                        text: log.challenges || "No challenges recorded",
+                        spacing: { after: 200, before: 50 },
+                        indent: { left: 360 }
+                    }));
+                } else {
+                    // No entry for this day
+                    children.push(new Paragraph({
+                        children: [
+                            new TextRun({
+                                text: isWeekend ? "⊗ WEEKEND - No Entry Required" : "⊗ NO ACTIVITY RECORDED",
+                                bold: true,
+                                size: 22,
+                                color: isWeekend ? "9CA3AF" : "DC2626",
+                                italics: true
+                            })
+                        ],
+                        spacing: { before: 200, after: 200 },
+                        indent: { left: 360 }
+                    }));
+
+                    if (!isWeekend) {
+                        children.push(new Paragraph({
+                            text: "No appraisal entry was submitted for this day. This may indicate absence, leave, or missing submission.",
+                            spacing: { after: 200, before: 50 },
+                            indent: { left: 360 },
+                            italics: true
+                        }));
                     }
-                }));
+                }
 
-                // Achievements Section
-                children.push(new Paragraph({
-                    children: [
-                        new TextRun({
-                            text: "✓ ACHIEVEMENTS",
-                            bold: true,
-                            size: 22,
-                            color: "0F7C41"
-                        })
-                    ],
-                    spacing: { before: 200, after: 100 }
-                }));
-
-                children.push(new Paragraph({
-                    text: log.achievements || "No achievements recorded",
-                    spacing: { after: 200, before: 50 },
-                    indent: { left: 360 }
-                }));
-
-                // Challenges Section
-                children.push(new Paragraph({
-                    children: [
-                        new TextRun({
-                            text: "⚠ CHALLENGES",
-                            bold: true,
-                            size: 22,
-                            color: "C44E00"
-                        })
-                    ],
-                    spacing: { before: 100, after: 100 }
-                }));
-
-                children.push(new Paragraph({
-                    text: log.challenges || "No challenges recorded",
-                    spacing: { after: 200, before: 50 },
-                    indent: { left: 360 }
-                }));
-
-                // Separator line between entries (except for last entry)
-                if (index < sortedLogs.length - 1) {
+                // Separator line between days (except for last day)
+                if (day < daysInMonth) {
                     children.push(new Paragraph({
                         text: "─────────────────────────────────────────────────────────────",
                         alignment: "center",
                         spacing: { before: 200, after: 200 }
                     }));
                 }
-            });
+            }
 
             // ========== FOOTER SECTION ==========
             children.push(new Paragraph({
