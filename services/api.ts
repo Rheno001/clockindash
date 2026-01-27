@@ -211,6 +211,8 @@ export const respondToTicket = (id: string, payload: { status: 'ACKNOWLEDGED' | 
   else if (payload.status === 'RESOLVED') action = 'RESOLVE';
   else if (payload.status === 'VOIDED') action = 'VOID';
 
+  console.log(`[API] respondToTicket - id: ${id}, status: ${payload.status}, action: ${action}`);
+
   return api.put(`/api/tickets/${id}/respond`, {
     action,
     contest_note: payload.contest_note

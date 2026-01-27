@@ -41,7 +41,28 @@ interface UserProfile {
     created_at?: string;
     profile_pic_url?: string;
     url?: string;
+    staff_id?: string;
 }
+
+// Generate a unique staff ID in format: URNI-YYYY-XXXX
+const generateStaffId = (userId: string, createdAt?: string): string => {
+    // Get year from creation date or current year
+    const year = createdAt
+        ? new Date(createdAt).getFullYear()
+        : new Date().getFullYear();
+
+    // Generate a unique 4-digit number from the user's UUID
+    // Take characters from the UUID and convert to a number
+    const cleanId = userId.replace(/-/g, '');
+    let numericValue = 0;
+    for (let i = 0; i < cleanId.length; i++) {
+        numericValue += cleanId.charCodeAt(i) * (i + 1);
+    }
+    // Ensure it's a 4-digit number between 1000-9999
+    const uniqueNumber = (numericValue % 9000) + 1000;
+
+    return `URNI-${year}-${uniqueNumber}`;
+};
 
 export default function AccountScreen() {
     const router = useRouter();
@@ -357,7 +378,7 @@ export default function AccountScreen() {
                             <View style={styles.infoContent}>
                                 <Text style={styles.infoLabel}>Staff ID</Text>
                                 <Text style={[styles.infoValue, styles.monoText, { color: colors.text }]}>
-                                    {userProfile.id || userProfile._id}
+                                    {userProfile.staff_id || generateStaffId(userProfile.id || userProfile._id || '', userProfile.created_at)}
                                 </Text>
                             </View>
                         </View>

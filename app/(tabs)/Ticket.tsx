@@ -157,20 +157,35 @@ export default function TicketScreen() {
     }, [isAuthenticated]);
 
     const handleRespond = async (ticketId: string, status: 'ACKNOWLEDGED' | 'CONTESTED' | 'RESOLVED' | 'VOIDED', reason?: string) => {
+        console.log(`[Ticket] handleRespond called - ticketId: ${ticketId}, status: ${status}`);
         setIsSubmitting(true);
         try {
             const token = await getToken();
-            if (!token) return;
+            if (!token) {
+                console.log('[Ticket] No token found');
+                Alert.alert("Error", "You are not authenticated. Please log in again.");
+                return;
+            }
             setAuthToken(token);
 
+            console.log(`[Ticket] Calling respondToTicket API with action for status: ${status}`);
             await respondToTicket(ticketId, { status, contest_note: reason });
-            Alert.alert("Success", `Ticket ${status.toLowerCase()} successfully.`);
+            console.log('[Ticket] respondToTicket API call successful');
+
+            Alert.alert("Success", `Ticket ${status.toLowerCase().replace('_', ' ')} successfully.`);
             setContestModalVisible(false);
             setContestReason('');
             fetchTickets();
         } catch (error: any) {
-            console.error("Failed to respond to ticket:", error);
-            Alert.alert("Error", error.response?.data?.message || "Failed to submit your response.");
+            console.error("[Ticket] Failed to respond to ticket:", error);
+            console.error("[Ticket] Error response:", error.response?.data);
+            console.error("[Ticket] Error status:", error.response?.status);
+
+            const errorMessage = error.response?.data?.message
+                || error.response?.data?.error
+                || error.message
+                || "Failed to submit your response.";
+            Alert.alert("Error", errorMessage);
         } finally {
             setIsSubmitting(false);
         }
@@ -505,45 +520,46 @@ export default function TicketScreen() {
 
             {/* Enhanced Detail Modal */}
             <Modal
-                animationType="fade"
+                animationType="slide"
                 transparent={true}
                 visible={detailModalVisible}
                 onRequestClose={() => setDetailModalVisible(false)}
             >
-                <View style={styles.modalOverlay}>
-                    <View style={[styles.detailModalContent, { backgroundColor: colors.card }]}>
+                <View style={styles.detailModalOverlay}>
+                    <View style={[styles.detailModalContainer, { backgroundColor: colors.card }]}>
                         {selectedTicket && (
                             <>
-                                {/* Header with gradient background */}
-                                <View style={[styles.detailHeader, { backgroundColor: getStatusColor(selectedTicket.status) + '15' }]}>
-                                    <View style={styles.detailHeaderTop}>
-                                        <View style={[styles.statusPill, { backgroundColor: getStatusColor(selectedTicket.status) }]}>
-                                            <Ionicons name={getStatusIcon(selectedTicket.status)} size={14} color="#fff" />
-                                            <Text style={styles.statusPillText}>{selectedTicket.status}</Text>
+                                {/* Modal Header */}
+                                <View style={[styles.detailModalHeader, { backgroundColor: getStatusColor(selectedTicket.status) }]}>
+                                    <View style={styles.detailModalHeaderTop}>
+                                        <View style={styles.statusPillWhite}>
+                                            <Ionicons name={getStatusIcon(selectedTicket.status)} size={16} color={getStatusColor(selectedTicket.status)} />
+                                            <Text style={[styles.statusPillWhiteText, { color: getStatusColor(selectedTicket.status) }]}>
+                                                {selectedTicket.status?.replace(/_/g, ' ')}
+                                            </Text>
                                         </View>
                                         <TouchableOpacity
                                             onPress={() => setDetailModalVisible(false)}
-                                            style={[styles.closeButton, { backgroundColor: colors.background }]}
+                                            style={styles.closeButtonWhite}
+                                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                                         >
-                                            <Ionicons name="close" size={22} color={colors.text} />
+                                            <Ionicons name="close" size={24} color="#fff" />
                                         </TouchableOpacity>
                                     </View>
-
-                                    <Text style={[styles.detailTitle, { color: colors.text }]}>
+                                    <Text style={styles.detailModalTitle} numberOfLines={2}>
                                         {selectedTicket.title}
                                     </Text>
-
-                                    <View style={styles.detailMetaRow}>
-                                        <View style={[styles.detailMetaBadge, { backgroundColor: getPriorityColor(selectedTicket.priority) + '20' }]}>
-                                            <Ionicons name="flag" size={14} color={getPriorityColor(selectedTicket.priority)} />
-                                            <Text style={[styles.detailMetaText, { color: getPriorityColor(selectedTicket.priority) }]}>
-                                                {selectedTicket.priority || 'Medium'} Priority
+                                    <View style={styles.detailModalMeta}>
+                                        <View style={styles.detailModalMetaItem}>
+                                            <Ionicons name="flag" size={14} color="rgba(255,255,255,0.8)" />
+                                            <Text style={styles.detailModalMetaText}>
+                                                {(selectedTicket.priority || 'Medium').toUpperCase()} PRIORITY
                                             </Text>
                                         </View>
                                         {selectedTicket.category && (
-                                            <View style={[styles.detailMetaBadge, { backgroundColor: colors.background }]}>
-                                                <Ionicons name="pricetag" size={14} color={colors.textSecondary} />
-                                                <Text style={[styles.detailMetaText, { color: colors.textSecondary }]}>
+                                            <View style={styles.detailModalMetaItem}>
+                                                <Ionicons name="pricetag" size={14} color="rgba(255,255,255,0.8)" />
+                                                <Text style={styles.detailModalMetaText}>
                                                     {selectedTicket.category}
                                                 </Text>
                                             </View>
@@ -551,25 +567,34 @@ export default function TicketScreen() {
                                     </View>
                                 </View>
 
-                                <ScrollView style={styles.detailBody} showsVerticalScrollIndicator={false}>
+                                {/* Modal Body */}
+                                <ScrollView
+                                    style={styles.detailModalBody}
+                                    showsVerticalScrollIndicator={false}
+                                    contentContainerStyle={styles.detailModalBodyContent}
+                                >
                                     {/* Info Cards */}
-                                    <View style={styles.infoCardsRow}>
-                                        <View style={[styles.infoCard, { backgroundColor: colors.background }]}>
-                                            <Ionicons name="person-circle" size={24} color={colors.primary} />
-                                            <Text style={[styles.infoCardLabel, { color: colors.textSecondary }]}>
-                                                {['CEO', 'ME_QC'].includes(userRole || '') ? 'ISSUED TO' : 'ISSUED BY'}
+                                    <View style={styles.detailInfoRow}>
+                                        <View style={[styles.detailInfoCard, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                                            <View style={[styles.detailInfoIconWrapper, { backgroundColor: colors.primary + '15' }]}>
+                                                <Ionicons name="person" size={20} color={colors.primary} />
+                                            </View>
+                                            <Text style={[styles.detailInfoLabel, { color: colors.textSecondary }]}>
+                                                {['CEO', 'ME_QC'].includes(userRole || '') ? 'Issued To' : 'Issued By'}
                                             </Text>
-                                            <Text style={[styles.infoCardValue, { color: colors.text }]}>
+                                            <Text style={[styles.detailInfoValue, { color: colors.text }]} numberOfLines={1}>
                                                 {['CEO', 'ME_QC'].includes(userRole || '')
                                                     ? selectedTicket.target_name
                                                     : (selectedTicket.issuer?.name || 'Administrator')}
                                             </Text>
                                         </View>
 
-                                        <View style={[styles.infoCard, { backgroundColor: colors.background }]}>
-                                            <Ionicons name="calendar" size={24} color={colors.primary} />
-                                            <Text style={[styles.infoCardLabel, { color: colors.textSecondary }]}>DATE ISSUED</Text>
-                                            <Text style={[styles.infoCardValue, { color: colors.text }]}>
+                                        <View style={[styles.detailInfoCard, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                                            <View style={[styles.detailInfoIconWrapper, { backgroundColor: colors.primary + '15' }]}>
+                                                <Ionicons name="calendar" size={20} color={colors.primary} />
+                                            </View>
+                                            <Text style={[styles.detailInfoLabel, { color: colors.textSecondary }]}>Date Issued</Text>
+                                            <Text style={[styles.detailInfoValue, { color: colors.text }]}>
                                                 {selectedTicket.created_at
                                                     ? new Date(selectedTicket.created_at).toLocaleDateString('en-US', {
                                                         month: 'short',
@@ -581,51 +606,64 @@ export default function TicketScreen() {
                                         </View>
                                     </View>
 
-                                    {/* Description */}
-                                    <View style={[styles.descriptionSection, { backgroundColor: colors.background }]}>
-                                        <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>DESCRIPTION</Text>
-                                        <Text style={[styles.descriptionText, { color: colors.text }]}>
-                                            {selectedTicket.description}
+                                    {/* Description Section */}
+                                    <View style={[styles.detailDescriptionCard, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                                        <View style={styles.detailDescriptionHeader}>
+                                            <Ionicons name="document-text" size={18} color={colors.primary} />
+                                            <Text style={[styles.detailDescriptionLabel, { color: colors.text }]}>Description</Text>
+                                        </View>
+                                        <Text style={[styles.detailDescriptionText, { color: colors.textSecondary }]}>
+                                            {selectedTicket.description || 'No description provided.'}
                                         </Text>
                                     </View>
 
                                     {/* Response Status for CEO/ME_QC */}
                                     {['CEO', 'ME_QC'].includes(userRole || '') && (selectedTicket.status === 'ACKNOWLEDGED' || selectedTicket.status === 'CONTESTED') && (
                                         <View style={[
-                                            styles.responseBox,
+                                            styles.detailResponseCard,
                                             {
                                                 backgroundColor: selectedTicket.status === 'ACKNOWLEDGED' ? '#ecfdf5' : '#fef2f2',
-                                                borderColor: selectedTicket.status === 'ACKNOWLEDGED' ? '#10b981' : '#ef4444'
+                                                borderLeftColor: selectedTicket.status === 'ACKNOWLEDGED' ? '#10b981' : '#ef4444'
                                             }
                                         ]}>
-                                            <View style={styles.responseBoxHeader}>
-                                                <Ionicons
-                                                    name={selectedTicket.status === 'ACKNOWLEDGED' ? "checkmark-circle" : "warning"}
-                                                    size={28}
-                                                    color={selectedTicket.status === 'ACKNOWLEDGED' ? "#10b981" : "#ef4444"}
-                                                />
+                                            <View style={styles.detailResponseHeader}>
+                                                <View style={[
+                                                    styles.detailResponseIconWrapper,
+                                                    { backgroundColor: selectedTicket.status === 'ACKNOWLEDGED' ? '#10b981' : '#ef4444' }
+                                                ]}>
+                                                    <Ionicons
+                                                        name={selectedTicket.status === 'ACKNOWLEDGED' ? "checkmark" : "alert"}
+                                                        size={16}
+                                                        color="#fff"
+                                                    />
+                                                </View>
                                                 <Text style={[
-                                                    styles.responseBoxTitle,
+                                                    styles.detailResponseTitle,
                                                     { color: selectedTicket.status === 'ACKNOWLEDGED' ? "#065f46" : "#991b1b" }
                                                 ]}>
-                                                    {selectedTicket.status === 'ACKNOWLEDGED' ? 'Ticket Acknowledged' : 'Ticket Contested'}
+                                                    {selectedTicket.status === 'ACKNOWLEDGED' ? 'Staff Acknowledged' : 'Staff Contested'}
                                                 </Text>
                                             </View>
                                             {selectedTicket.status === 'CONTESTED' && selectedTicket.contest_note && (
-                                                <Text style={[styles.responseBoxText, { color: "#7f1d1d" }]}>
-                                                    "{selectedTicket.contest_note}"
-                                                </Text>
+                                                <View style={styles.detailResponseNote}>
+                                                    <Text style={styles.detailResponseNoteLabel}>Contest Reason:</Text>
+                                                    <Text style={styles.detailResponseNoteText}>
+                                                        "{selectedTicket.contest_note}"
+                                                    </Text>
+                                                </View>
                                             )}
                                         </View>
                                     )}
                                 </ScrollView>
 
-                                {/* Footer Actions */}
+                                {/* Footer Actions for CEO/ME_QC with CONTESTED tickets */}
                                 {['CEO', 'ME_QC'].includes(userRole || '') && selectedTicket.status === 'CONTESTED' && (
-                                    <View style={[styles.detailFooter, { borderTopColor: colors.border }]}>
+                                    <View style={[styles.detailModalFooter, { backgroundColor: colors.card, borderTopColor: colors.border }]}>
                                         <TouchableOpacity
-                                            style={[styles.footerBtn, styles.voidBtn, { borderColor: colors.textSecondary }]}
+                                            style={[styles.detailFooterBtn, styles.detailFooterBtnOutline, { borderColor: '#ef4444' }]}
                                             onPress={() => {
+                                                console.log('[Ticket] Void button pressed');
+                                                const ticketId = selectedTicket.id;
                                                 Alert.alert(
                                                     "Void Ticket",
                                                     "Are you sure you want to void this ticket? This will dismiss it completely.",
@@ -635,20 +673,24 @@ export default function TicketScreen() {
                                                             text: "Void Ticket",
                                                             style: 'destructive',
                                                             onPress: () => {
+                                                                console.log('[Ticket] Void confirmed, calling handleRespond');
                                                                 setDetailModalVisible(false);
-                                                                handleRespond(selectedTicket.id, 'VOIDED');
+                                                                handleRespond(ticketId, 'VOIDED');
                                                             }
                                                         }
                                                     ]
                                                 );
                                             }}
+                                            activeOpacity={0.7}
                                         >
-                                            <Ionicons name="trash-outline" size={20} color={colors.textSecondary} />
-                                            <Text style={[styles.footerBtnText, { color: colors.textSecondary }]}>Void</Text>
+                                            <Ionicons name="trash-outline" size={20} color="#ef4444" />
+                                            <Text style={[styles.detailFooterBtnText, { color: '#ef4444' }]}>Void Ticket</Text>
                                         </TouchableOpacity>
                                         <TouchableOpacity
-                                            style={[styles.footerBtn, styles.resolveBtn, { backgroundColor: colors.primary }]}
+                                            style={[styles.detailFooterBtn, styles.detailFooterBtnFilled, { backgroundColor: colors.primary }]}
                                             onPress={() => {
+                                                console.log('[Ticket] Resolve button pressed');
+                                                const ticketId = selectedTicket.id;
                                                 Alert.alert(
                                                     "Resolve Ticket",
                                                     "Are you sure you want to uphold this ticket?",
@@ -657,45 +699,66 @@ export default function TicketScreen() {
                                                         {
                                                             text: "Resolve",
                                                             onPress: () => {
+                                                                console.log('[Ticket] Resolve confirmed, calling handleRespond');
                                                                 setDetailModalVisible(false);
-                                                                handleRespond(selectedTicket.id, 'RESOLVED');
+                                                                handleRespond(ticketId, 'RESOLVED');
                                                             }
                                                         }
                                                     ]
                                                 );
                                             }}
+                                            activeOpacity={0.7}
                                         >
                                             <Ionicons name="checkmark-done-circle" size={20} color="#fff" />
-                                            <Text style={[styles.footerBtnText, { color: '#fff' }]}>Resolve</Text>
+                                            <Text style={[styles.detailFooterBtnText, { color: '#fff' }]}>Uphold & Resolve</Text>
                                         </TouchableOpacity>
                                     </View>
                                 )}
 
+                                {/* Footer Actions for Staff with OPEN tickets */}
                                 {selectedTicket.status === 'OPEN' && !['CEO', 'ME_QC'].includes(userRole || '') && (
-                                    <View style={[styles.detailFooter, { borderTopColor: colors.border }]}>
+                                    <View style={[styles.detailModalFooter, { backgroundColor: colors.card, borderTopColor: colors.border }]}>
                                         <TouchableOpacity
-                                            style={[styles.footerBtn, styles.voidBtn, { borderColor: colors.error }]}
+                                            style={[styles.detailFooterBtn, styles.detailFooterBtnOutline, { borderColor: '#ef4444' }]}
                                             onPress={() => {
                                                 setDetailModalVisible(false);
                                                 setSelectedTicketId(selectedTicket.id);
-                                                setContestModalVisible(true);
+                                                setTimeout(() => setContestModalVisible(true), 300);
                                             }}
+                                            activeOpacity={0.7}
                                         >
-                                            <Ionicons name="close-circle-outline" size={20} color={colors.error} />
-                                            <Text style={[styles.footerBtnText, { color: colors.error }]}>Contest</Text>
+                                            <Ionicons name="close-circle-outline" size={20} color="#ef4444" />
+                                            <Text style={[styles.detailFooterBtnText, { color: '#ef4444' }]}>Contest</Text>
                                         </TouchableOpacity>
                                         <TouchableOpacity
-                                            style={[styles.footerBtn, styles.resolveBtn, { backgroundColor: colors.primary }]}
+                                            style={[styles.detailFooterBtn, styles.detailFooterBtnFilled, { backgroundColor: colors.primary }]}
                                             onPress={() => {
                                                 setDetailModalVisible(false);
                                                 handleRespond(selectedTicket.id, 'ACKNOWLEDGED');
                                             }}
+                                            activeOpacity={0.7}
                                         >
                                             <Ionicons name="checkmark-circle" size={20} color="#fff" />
-                                            <Text style={[styles.footerBtnText, { color: '#fff' }]}>Acknowledge</Text>
+                                            <Text style={[styles.detailFooterBtnText, { color: '#fff' }]}>Acknowledge</Text>
                                         </TouchableOpacity>
                                     </View>
                                 )}
+
+                                {/* Close button for resolved/acknowledged tickets */}
+                                {(selectedTicket.status === 'RESOLVED' || selectedTicket.status === 'VOIDED' ||
+                                    (selectedTicket.status === 'ACKNOWLEDGED' && !['CEO', 'ME_QC'].includes(userRole || '')) ||
+                                    (selectedTicket.status === 'CONTESTED' && !['CEO', 'ME_QC'].includes(userRole || ''))) && (
+                                        <View style={[styles.detailModalFooter, { backgroundColor: colors.card, borderTopColor: colors.border }]}>
+                                            <TouchableOpacity
+                                                style={[styles.detailFooterBtn, styles.detailFooterBtnFilled, { backgroundColor: colors.primary, flex: 1 }]}
+                                                onPress={() => setDetailModalVisible(false)}
+                                                activeOpacity={0.7}
+                                            >
+                                                <Ionicons name="close" size={20} color="#fff" />
+                                                <Text style={[styles.detailFooterBtnText, { color: '#fff' }]}>Close</Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    )}
                             </>
                         )}
                     </View>
@@ -1046,159 +1109,210 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         fontSize: 15,
     },
-    detailModalContent: {
-        borderRadius: 28,
-        maxHeight: '90%',
-        overflow: 'hidden',
+    detailModalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.6)',
+        justifyContent: 'flex-end',
     },
-    detailHeader: {
+    detailModalContainer: {
+        borderTopLeftRadius: 28,
+        borderTopRightRadius: 28,
+        maxHeight: '92%',
+        overflow: 'hidden',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: -4 },
+        shadowOpacity: 0.25,
+        shadowRadius: 20,
+        elevation: 10,
+    },
+    detailModalHeader: {
         padding: 24,
         paddingBottom: 20,
     },
-    detailHeaderTop: {
+    detailModalHeaderTop: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
         marginBottom: 16,
     },
-    statusPill: {
+    statusPillWhite: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: 12,
+        backgroundColor: '#fff',
+        paddingHorizontal: 14,
         paddingVertical: 8,
         borderRadius: 20,
-        gap: 6,
+        gap: 8,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+        elevation: 2,
     },
-    statusPillText: {
-        color: '#fff',
+    statusPillWhiteText: {
         fontSize: 12,
         fontWeight: '800',
         textTransform: 'uppercase',
         letterSpacing: 0.5,
     },
-    closeButton: {
-        width: 36,
-        height: 36,
-        borderRadius: 18,
+    closeButtonWhite: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: 'rgba(255,255,255,0.2)',
         justifyContent: 'center',
         alignItems: 'center',
     },
-    detailTitle: {
-        fontSize: 24,
+    detailModalTitle: {
+        fontSize: 22,
         fontWeight: '800',
-        lineHeight: 32,
-        marginBottom: 16,
-        letterSpacing: -0.5,
+        color: '#fff',
+        lineHeight: 28,
+        marginBottom: 14,
     },
-    detailMetaRow: {
+    detailModalMeta: {
         flexDirection: 'row',
         flexWrap: 'wrap',
-        gap: 10,
+        gap: 16,
     },
-    detailMetaBadge: {
+    detailModalMetaItem: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 12,
         gap: 6,
     },
-    detailMetaText: {
-        fontSize: 13,
+    detailModalMetaText: {
+        fontSize: 12,
         fontWeight: '600',
+        color: 'rgba(255,255,255,0.85)',
+        textTransform: 'uppercase',
+        letterSpacing: 0.5,
     },
-    detailBody: {
-        paddingHorizontal: 24,
-        paddingBottom: 24,
+    detailModalBody: {
+        maxHeight: 350,
     },
-    infoCardsRow: {
+    detailModalBodyContent: {
+        padding: 24,
+        paddingTop: 20,
+    },
+    detailInfoRow: {
         flexDirection: 'row',
         gap: 12,
-        marginBottom: 20,
+        marginBottom: 16,
     },
-    infoCard: {
+    detailInfoCard: {
         flex: 1,
         padding: 16,
         borderRadius: 16,
+        borderWidth: 1,
         alignItems: 'center',
         gap: 8,
     },
-    infoCardLabel: {
-        fontSize: 10,
+    detailInfoIconWrapper: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: 4,
+    },
+    detailInfoLabel: {
+        fontSize: 11,
         fontWeight: '700',
-        letterSpacing: 1,
+        letterSpacing: 0.5,
         textTransform: 'uppercase',
     },
-    infoCardValue: {
+    detailInfoValue: {
         fontSize: 14,
         fontWeight: '700',
         textAlign: 'center',
     },
-    descriptionSection: {
+    detailDescriptionCard: {
         padding: 18,
         borderRadius: 16,
-        marginBottom: 20,
+        borderWidth: 1,
+        marginBottom: 16,
     },
-    sectionLabel: {
-        fontSize: 11,
+    detailDescriptionHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        marginBottom: 12,
+    },
+    detailDescriptionLabel: {
+        fontSize: 15,
         fontWeight: '700',
-        letterSpacing: 1,
-        marginBottom: 10,
-        textTransform: 'uppercase',
     },
-    descriptionText: {
+    detailDescriptionText: {
         fontSize: 15,
         lineHeight: 24,
     },
-    responseBox: {
+    detailResponseCard: {
         padding: 18,
         borderRadius: 16,
         borderLeftWidth: 4,
-        marginBottom: 20,
+        marginBottom: 16,
     },
-    responseBoxHeader: {
+    detailResponseHeader: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
-        marginBottom: 8,
     },
-    responseBoxTitle: {
+    detailResponseIconWrapper: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    detailResponseTitle: {
         fontSize: 16,
         fontWeight: '700',
     },
-    responseBoxText: {
-        fontSize: 14,
-        lineHeight: 20,
-        fontStyle: 'italic',
-        marginLeft: 40,
+    detailResponseNote: {
+        marginTop: 12,
+        marginLeft: 44,
     },
-    detailFooter: {
+    detailResponseNoteLabel: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#7f1d1d',
+        marginBottom: 4,
+    },
+    detailResponseNoteText: {
+        fontSize: 14,
+        fontStyle: 'italic',
+        color: '#991b1b',
+        lineHeight: 22,
+    },
+    detailModalFooter: {
         flexDirection: 'row',
-        padding: 24,
+        padding: 20,
+        paddingBottom: 32,
         gap: 12,
         borderTopWidth: 1,
     },
-    footerBtn: {
+    detailFooterBtn: {
         flex: 1,
-        height: 54,
-        borderRadius: 16,
+        height: 52,
+        borderRadius: 14,
         alignItems: 'center',
         justifyContent: 'center',
         flexDirection: 'row',
         gap: 8,
     },
-    voidBtn: {
+    detailFooterBtnOutline: {
         backgroundColor: 'transparent',
-        borderWidth: 1.5,
+        borderWidth: 2,
     },
-    resolveBtn: {
+    detailFooterBtnFilled: {
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.2,
         shadowRadius: 8,
         elevation: 4,
     },
-    footerBtnText: {
+    detailFooterBtnText: {
         fontSize: 15,
         fontWeight: '700',
     },
 });
+
