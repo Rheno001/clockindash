@@ -1,3 +1,4 @@
+import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { getDailyAttendanceMetrics, getMonthlyAttendanceMetrics, getWeeklyAttendanceMetrics, setAuthToken } from '@/services/api';
@@ -8,14 +9,13 @@ import React, { useEffect, useState } from 'react';
 
 import {
     ActivityIndicator,
-    Alert,
     RefreshControl,
     ScrollView,
     StatusBar,
     StyleSheet,
     Text,
     TouchableOpacity,
-    View
+    View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -75,11 +75,36 @@ export default function ManageAttendanceScreen() {
     const [dailyRecords, setDailyRecords] = useState<DailyRecord[]>([]);
     const [userMetrics, setUserMetrics] = useState<UserMetric[]>([]);
 
+    // Custom Alert State
+    const [alertConfig, setAlertConfig] = useState<{
+        visible: boolean;
+        title: string;
+        message: string;
+        type: AlertType;
+        buttons?: { text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }[];
+    }>({
+        visible: false,
+        title: '',
+        message: '',
+        type: 'info'
+    });
+
+    const triggerAlert = (title: string, message: string, type: AlertType = 'info', buttons?: any[]) => {
+        setAlertConfig({
+            visible: true,
+            title,
+            message,
+            type,
+            buttons
+        });
+    };
+
     useEffect(() => {
         const allowedRoles = ['CEO', 'ME_QC', 'ADMIN'];
         if (userRole && !allowedRoles.includes(userRole)) {
-            Alert.alert("Access Denied", "Only Administrators can access attendance management.");
-            router.back();
+            triggerAlert("Access Denied", "Only Administrators can access attendance management.", "error", [
+                { text: "OK", onPress: () => router.back() }
+            ]);
             return;
         }
         fetchAttendanceData();
@@ -394,6 +419,14 @@ export default function ManageAttendanceScreen() {
                     </>
                 )}
             </ScrollView>
+            <CustomAlert
+                visible={alertConfig.visible}
+                title={alertConfig.title}
+                message={alertConfig.message}
+                type={alertConfig.type}
+                buttons={alertConfig.buttons}
+                onClose={() => setAlertConfig(prev => ({ ...prev, visible: false }))}
+            />
         </SafeAreaView>
     );
 

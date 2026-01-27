@@ -1,3 +1,4 @@
+import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useTheme } from '@/contexts/ThemeContext';
 import { getCurrentUser, setAuthToken } from '@/services/api';
 import { getToken } from '@/services/auth';
@@ -6,13 +7,12 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     ScrollView,
     StatusBar,
     StyleSheet,
     Text,
     TouchableOpacity,
-    View
+    View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -35,6 +35,41 @@ export default function UserProfileScreen() {
     const [user, setUser] = useState<UserProfile | null>(null);
     const [loading, setLoading] = useState(true);
 
+    // Alert State
+    const [alertConfig, setAlertConfig] = useState<{
+        visible: boolean;
+        title: string;
+        message: string;
+        type: AlertType;
+        buttons?: { text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }[];
+    }>({
+        visible: false,
+        title: '',
+        message: '',
+        type: 'info'
+    });
+
+    const triggerAlert = (title: string, message: string, type: AlertType = 'info', buttons?: any[]) => {
+        setAlertConfig({
+            visible: true,
+            title,
+            message,
+            type,
+            buttons
+        });
+    };
+
+    const AlertComponent = () => (
+        <CustomAlert
+            visible={alertConfig.visible}
+            title={alertConfig.title}
+            message={alertConfig.message}
+            type={alertConfig.type}
+            buttons={alertConfig.buttons}
+            onClose={() => setAlertConfig(prev => ({ ...prev, visible: false }))}
+        />
+    );
+
     useEffect(() => {
         fetchUserProfile();
     }, []);
@@ -56,7 +91,7 @@ export default function UserProfileScreen() {
         } catch (error: any) {
             console.error('Failed to fetch user profile:', error);
             const errorMessage = error?.response?.data?.message || 'Could not load user profile. Please try again.';
-            Alert.alert('Error', errorMessage, [
+            triggerAlert('Error', errorMessage, 'error', [
                 { text: 'OK', onPress: () => router.back() }
             ]);
         } finally {
@@ -86,6 +121,7 @@ export default function UserProfileScreen() {
                 />
                 <ActivityIndicator size="large" color="#008751" />
                 <Text style={styles.loadingText}>Fetching Profile...</Text>
+                <AlertComponent />
             </SafeAreaView>
         );
     }
@@ -126,6 +162,7 @@ export default function UserProfileScreen() {
                     </View>
                 )}
             </ScrollView>
+            <AlertComponent />
         </SafeAreaView>
     );
 }

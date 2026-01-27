@@ -1,3 +1,4 @@
+import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useTheme } from '@/contexts/ThemeContext';
 import { createBranch, getBranches, setAuthToken } from '@/services/api';
 import { getToken } from '@/services/auth';
@@ -5,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Platform, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface Branch {
@@ -27,6 +28,41 @@ export default function CreateBranchScreen() {
     const router = useRouter();
     const { colors, actualTheme } = useTheme();
 
+    // Alert State
+    const [alertConfig, setAlertConfig] = useState<{
+        visible: boolean;
+        title: string;
+        message: string;
+        type: AlertType;
+        buttons?: { text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }[];
+    }>({
+        visible: false,
+        title: '',
+        message: '',
+        type: 'info'
+    });
+
+    const triggerAlert = (title: string, message: string, type: AlertType = 'info', buttons?: any[]) => {
+        setAlertConfig({
+            visible: true,
+            title,
+            message,
+            type,
+            buttons
+        });
+    };
+
+    const AlertComponent = () => (
+        <CustomAlert
+            visible={alertConfig.visible}
+            title={alertConfig.title}
+            message={alertConfig.message}
+            type={alertConfig.type}
+            buttons={alertConfig.buttons}
+            onClose={() => setAlertConfig(prev => ({ ...prev, visible: false }))}
+        />
+    );
+
     useEffect(() => {
         const init = async () => {
             // Ensure auth token is set
@@ -36,7 +72,7 @@ export default function CreateBranchScreen() {
                 getCurrentLocation();
                 fetchBranches();
             } else {
-                Alert.alert("Authentication Required", "Please login to continue.", [
+                triggerAlert("Authentication Required", "Please login to continue.", "error", [
                     { text: "OK", onPress: () => router.push("/Login") }
                 ]);
             }
@@ -66,11 +102,11 @@ export default function CreateBranchScreen() {
         } catch (error: any) {
             console.error("Failed to fetch branches:", error);
             if (error?.response?.status === 401) {
-                Alert.alert("Session Expired", "Please login again.", [
+                triggerAlert("Session Expired", "Please login again.", "error", [
                     { text: "OK", onPress: () => router.push("/Login") }
                 ]);
             } else if (error?.response?.status === 403) {
-                Alert.alert("Permission Denied", "You do not have permission to view branches.");
+                triggerAlert("Permission Denied", "You do not have permission to view branches.", "error");
             }
         } finally {
             setFetchingBranches(false);
@@ -82,7 +118,7 @@ export default function CreateBranchScreen() {
             const { status } = await Location.requestForegroundPermissionsAsync();
             if (status !== 'granted') {
                 setLocationError('Permission to access location was denied');
-                Alert.alert("Permission Error", "Location permission is required to create a branch at your current location.");
+                triggerAlert("Permission Error", "Location permission is required to create a branch at your current location.", "warning");
                 return;
             }
 
@@ -91,14 +127,14 @@ export default function CreateBranchScreen() {
                 try {
                     await Location.enableNetworkProviderAsync();
                 } catch (e) {
-                    
+
                 }
             }
 
             const servicesEnabled = await Location.hasServicesEnabledAsync();
             if (!servicesEnabled) {
                 setLocationError('Location services are disabled');
-                Alert.alert("Location Error", "Please enable location services on your device.");
+                triggerAlert("Location Error", "Please enable location services on your device.", "warning");
                 return;
             }
 
@@ -111,7 +147,7 @@ export default function CreateBranchScreen() {
 
             for (const accuracy of accuracyLevels) {
                 try {
-                    
+
                     freshLoc = await Location.getCurrentPositionAsync({
                         accuracy: accuracy,
                         mayShowUserSettingsDialog: true,
@@ -138,9 +174,10 @@ export default function CreateBranchScreen() {
         } catch (error) {
             console.error("Error getting fresh location:", error);
             setLocationError('Failed to get current location');
-            Alert.alert(
+            triggerAlert(
                 "Location Error",
-                "Could not fetch your live GPS coordinates. Please ensure GPS is enabled and you're not in a deep indoor area where GPS signals cannot reach."
+                "Could not fetch your live GPS coordinates. Please ensure GPS is enabled and you're not in a deep indoor area where GPS signals cannot reach.",
+                "error"
             );
         }
     };
@@ -154,7 +191,7 @@ export default function CreateBranchScreen() {
 
             if (reverseGeocoded.length > 0) {
                 const details = reverseGeocoded[0];
-                
+
 
                 const street = details.street || details.name || "Unknown Street";
                 const city = details.city || details.subregion || details.region || "Unknown City";
@@ -178,7 +215,7 @@ export default function CreateBranchScreen() {
 
     const handleCreateBranch = async () => {
         if (!location) {
-            Alert.alert("Location Missing", "Please wait for GPS location to be detected.");
+            triggerAlert("Location Missing", "Please wait for GPS location to be detected.", "warning");
             getCurrentLocation();
             return;
         }
@@ -194,13 +231,14 @@ export default function CreateBranchScreen() {
                 radius_meters: "50"
             };
 
-            
-            const { data } = await createBranch(payload);
-            
 
-            Alert.alert(
+            const { data } = await createBranch(payload);
+
+
+            triggerAlert(
                 "🎉 Success!",
                 `Branch "${payload.name}" created successfully!`,
+                "success",
                 [{ text: "OK" }]
             );
 
@@ -212,14 +250,14 @@ export default function CreateBranchScreen() {
             const errorMessage = error?.response?.data?.message || "";
 
             if (error?.response?.status === 401) {
-                Alert.alert("Session Expired", "Please login again.", [
+                triggerAlert("Session Expired", "Please login again.", "error", [
                     { text: "OK", onPress: () => router.push("/Login") }
                 ]);
                 return;
             }
 
             if (error?.response?.status === 403) {
-                Alert.alert("Permission Denied", "You do not have permission to create a branch. Only admins can perform this action.", [
+                triggerAlert("Permission Denied", "You do not have permission to create a branch. Only admins can perform this action.", "error", [
                     { text: "OK" }
                 ]);
                 return;
@@ -227,15 +265,17 @@ export default function CreateBranchScreen() {
 
             // Check if error indicates branch already exists
             if (errorMessage.toLowerCase().includes("exist") || errorMessage.toLowerCase().includes("already")) {
-                Alert.alert(
+                triggerAlert(
                     "⚠️ Branch Exists",
                     "Branch is already created",
+                    "warning",
                     [{ text: "OK" }]
                 );
             } else {
-                Alert.alert(
+                triggerAlert(
                     "❌ Creation Failed",
                     errorMessage || "Failed to create branch. Please try again.",
+                    "error",
                     [{ text: "OK" }]
                 );
             }
@@ -348,6 +388,7 @@ export default function CreateBranchScreen() {
                     )}
                 </View>
             </ScrollView>
+            <AlertComponent />
         </SafeAreaView>
     );
 }

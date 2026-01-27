@@ -1,3 +1,4 @@
+import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { api } from '@/services/api';
@@ -7,7 +8,6 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     Dimensions,
     FlatList,
     Modal,
@@ -18,7 +18,7 @@ import {
     Text,
     TextInput,
     TouchableOpacity,
-    View
+    View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -145,6 +145,41 @@ export default function TicketManagementScreen() {
     const [currentPage, setCurrentPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
     const [totalTickets, setTotalTickets] = useState(0);
+
+    // Custom Alert State
+    const [alertConfig, setAlertConfig] = useState<{
+        visible: boolean;
+        title: string;
+        message: string;
+        type: AlertType;
+        buttons?: { text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }[];
+    }>({
+        visible: false,
+        title: '',
+        message: '',
+        type: 'info'
+    });
+
+    const triggerAlert = (title: string, message: string, type: AlertType = 'info', buttons?: any[]) => {
+        setAlertConfig({
+            visible: true,
+            title,
+            message,
+            type,
+            buttons
+        });
+    };
+
+    const AlertPortal = () => (
+        <CustomAlert
+            visible={alertConfig.visible}
+            title={alertConfig.title}
+            message={alertConfig.message}
+            type={alertConfig.type}
+            buttons={alertConfig.buttons}
+            onClose={() => setAlertConfig(prev => ({ ...prev, visible: false }))}
+        />
+    );
 
     const hasFetched = React.useRef(false);
 
@@ -299,12 +334,12 @@ export default function TicketManagementScreen() {
     // ===== TICKET ACTIONS =====
     const handleCreateTicket = async (template?: any, silent: boolean = false): Promise<boolean> => {
         if (!selectedUser) {
-            if (!silent) Alert.alert("Assignment Required", "Please select a staff member.");
+            if (!silent) triggerAlert("Assignment Required", "Please select a staff member.", "warning");
             return false;
         }
 
         if (selectedUser.role && ['CEO', 'ME_QC'].includes(selectedUser.role)) {
-            if (!silent) Alert.alert("Action Forbidden", `Cannot issue tickets to ${selectedUser.role}.`);
+            if (!silent) triggerAlert("Action Forbidden", `Cannot issue tickets to ${selectedUser.role}.`, "error");
             return false;
         }
 
@@ -327,7 +362,7 @@ export default function TicketManagementScreen() {
 
             if (response?.data?.status === 'success') {
                 if (!silent) {
-                    Alert.alert("Ticket Issued", `Successfully created ticket for ${selectedUser.name}`);
+                    triggerAlert("Ticket Issued", `Successfully created ticket for ${selectedUser.name}`, "success");
                     if (!template) {
                         setTitle('');
                         setDescription('');
@@ -338,35 +373,52 @@ export default function TicketManagementScreen() {
                 }
                 return true;
             } else {
-                if (!silent) Alert.alert("Creation Error", response?.data?.message || "Server error");
+                if (!silent) triggerAlert("Creation Error", response?.data?.message || "Server error", "error");
                 return false;
             }
         } catch (e: any) {
-            if (!silent) Alert.alert("Creation Error", e.response?.data?.message || e.message || "Unknown error");
+            if (!silent) triggerAlert("Creation Error", e.response?.data?.message || e.message || "Unknown error", "error");
             return false;
         } finally {
             if (!silent) setCreating(false);
         }
     };
 
-    const handleRespondToTicket = async (action: 'ACKNOWLEDGE' | 'CONTEST' | 'RESOLVE' | 'VOID') => {
-        if (!responseTicket) return;
+    const handleRespondToTicket = async (action: 'ACKNOWLEDGE' | 'CONTEST' | 'RESOLVE' | 'VOID', ticketOverride?: Ticket) => {
+        // Use ticketOverride if provided (for admin actions), otherwise use responseTicket
+        const ticket = ticketOverride || responseTicket;
+
+        console.log(`[Ticket Action] Initiating ${action} for ticket: ${ticket?.id}`);
+
+        if (!ticket) {
+            console.error('[Ticket Action] No ticket target found');
+            triggerAlert("Error", "No ticket target selected.", "error");
+            return;
+        }
 
         try {
             setResponding(true);
+            const token = await getToken();
+            if (!token) {
+                triggerAlert("Auth Error", "Session expired. Please log in again.", "error");
+                return;
+            }
+            api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
+
             const payload: any = { action };
             if (action === 'CONTEST' && contestNote.trim()) {
                 payload.contest_note = contestNote.trim();
             } else if (action === 'CONTEST' && !contestNote.trim()) {
-                Alert.alert("Contest Note Required", "Please provide a reason for contesting this ticket.");
-                setResponding(false);
+                triggerAlert("Contest Note Required", "Please provide a reason for contesting this ticket.", "warning");
                 return;
             }
 
-            const response = await tryCall('put', `/api/tickets/${responseTicket.id}/respond`, payload);
+            console.log(`[Ticket] Calling API: PUT /api/tickets/${ticket.id}/respond with action: ${action}`);
+            const response = await api.put(`/api/tickets/${ticket.id}/respond`, payload);
+            console.log(`[Ticket] API Success: ${response.status}`, response.data);
 
-            if (response?.data?.status === 'success') {
-                Alert.alert(
+            if (response?.data?.status === 'success' || response?.status === 200 || response?.status === 204) {
+                triggerAlert(
                     "Success",
                     action === 'ACKNOWLEDGE'
                         ? `Ticket acknowledged. Score deducted.`
@@ -374,18 +426,22 @@ export default function TicketManagementScreen() {
                             ? "Ticket contested. HR notified."
                             : action === 'RESOLVE'
                                 ? "Ticket resolved/upheld."
-                                : "Ticket voided/dismissed."
+                                : "Ticket voided/dismissed.",
+                    "success"
                 );
                 setShowResponseModal(false);
                 setShowTicketModal(false);
                 setResponseTicket(null);
+                setViewTicket(null);
                 setContestNote('');
                 fetchTickets(currentPage);
             } else {
-                Alert.alert("Response Error", response?.data?.message || "Server error");
+                triggerAlert("Response Error", response?.data?.message || "Server error", "error");
             }
         } catch (e: any) {
-            Alert.alert("Response Error", e.response?.data?.message || e.message || "Unknown error");
+            console.error('[Ticket] Response error:', e);
+            const errorMsg = e.response?.data?.message || e.response?.data?.error || e.message || "Unknown error";
+            triggerAlert("Response Error", errorMsg, "error");
         } finally {
             setResponding(false);
         }
@@ -430,10 +486,10 @@ export default function TicketManagementScreen() {
         : tickets.filter(t => t.status === statusFilter);
 
     // Roles Logic
-    // CEO, ME_QC, DEPARTMENT_HEAD, HOD are management
-    const isManagement = userRole && ['CEO', 'ME_QC', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole);
-    // Only CEO/ME_QC are super admins who can resolve disputes
-    const isSuperAdmin = userRole && ['ME_QC'].includes(userRole);
+    // CEO, ME_QC, ADMIN, MANAGER, DEPARTMENT_HEAD, HOD are management
+    const isManagement = userRole && ['CEO', 'ME_QC', 'ADMIN', 'MANAGER', 'DEPARTMENT_HEAD', 'HOD'].includes(userRole);
+    // Only CEO/ME_QC/ADMIN are super admins who can resolve disputes
+    const isSuperAdmin = userRole && ['CEO', 'ME_QC', 'ADMIN'].includes(userRole);
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
@@ -714,23 +770,24 @@ export default function TicketManagementScreen() {
                                                     style={[styles.batchFillButton, { backgroundColor: colors.primaryBackground, borderColor: colors.primary }]}
                                                     onPress={async () => {
                                                         if (!selectedUser) return;
-                                                        Alert.alert("Batch Issue", `Issue all ${templates.length} ${role} tickets to ${selectedUser.name}?`, [
+                                                        triggerAlert("Batch Issue", `Issue all ${templates.length} ${role} tickets to ${selectedUser.name}?`, "confirm", [
                                                             { text: "Cancel", style: "cancel" },
                                                             {
-                                                                text: "Issue All", onPress: async () => {
+                                                                text: "Issue All",
+                                                                onPress: async () => {
                                                                     setCreating(true);
                                                                     let count = 0;
                                                                     for (const t of templates) {
-                                                                        const success = await handleCreateTicket(t, true);
-                                                                        if (success) count++;
-                                                                    }
-                                                                    if (count > 0) {
-                                                                        Alert.alert("Success", `Issued ${count} tickets to ${selectedUser.name}`);
-                                                                        fetchTickets(1);
-                                                                    } else {
-                                                                        Alert.alert("Failed", "Could not issue tickets");
+                                                                        const ok = await handleCreateTicket(t, true);
+                                                                        if (ok) count++;
                                                                     }
                                                                     setCreating(false);
+                                                                    if (count > 0) {
+                                                                        triggerAlert("Success", `Issued ${count} tickets to ${selectedUser.name}`, "success");
+                                                                        fetchTickets(1);
+                                                                    } else {
+                                                                        triggerAlert("Failed", "Could not issue tickets", "error");
+                                                                    }
                                                                 }
                                                             }
                                                         ]);
@@ -867,136 +924,230 @@ export default function TicketManagementScreen() {
                 </View>
             </Modal>
 
-            {/* Ticket Detail Modal - Redesigned UI */}
+            {/* Ticket Detail Modal - Professional Bottom Sheet */}
             <Modal
                 visible={showTicketModal}
                 transparent={true}
                 statusBarTranslucent={true}
-                animationType="fade"
+                animationType="slide"
                 onRequestClose={() => setShowTicketModal(false)}
             >
-                <View style={styles.modalOverlay}>
-                    <View style={[styles.modalContent, { backgroundColor: colors.card, maxHeight: '90%', width: '90%', borderColor: colors.border, borderWidth: 1, padding: 0 }]}>
+                <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }}>
+                    <View style={{
+                        backgroundColor: colors.card,
+                        borderTopLeftRadius: 28,
+                        borderTopRightRadius: 28,
+                        maxHeight: '92%',
+                        overflow: 'hidden',
+                        shadowColor: '#000',
+                        shadowOffset: { width: 0, height: -4 },
+                        shadowOpacity: 0.25,
+                        shadowRadius: 20,
+                        elevation: 10,
+                    }}>
                         {viewTicket && (
                             <>
-                                {/* Modal Header */}
-                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-                                    <View style={{ flex: 1, marginRight: 10 }}>
-                                        <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>Ticket Details</Text>
-                                        <Text style={{ color: colors.text, fontSize: 22, fontWeight: '800', marginTop: 4 }}>{viewTicket.title}</Text>
+                                {/* Colored Header */}
+                                <View style={{
+                                    backgroundColor: getStatusColor(viewTicket.status, colors),
+                                    padding: 24,
+                                    paddingBottom: 20,
+                                }}>
+                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                                        {/* Status Pill */}
+                                        <View style={{
+                                            flexDirection: 'row',
+                                            alignItems: 'center',
+                                            backgroundColor: '#fff',
+                                            paddingHorizontal: 14,
+                                            paddingVertical: 8,
+                                            borderRadius: 20,
+                                            gap: 8,
+                                            shadowColor: '#000',
+                                            shadowOffset: { width: 0, height: 2 },
+                                            shadowOpacity: 0.1,
+                                            shadowRadius: 4,
+                                            elevation: 2,
+                                        }}>
+                                            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: getStatusColor(viewTicket.status, colors) }} />
+                                            <Text style={{ fontSize: 12, fontWeight: '800', color: getStatusColor(viewTicket.status, colors), textTransform: 'uppercase', letterSpacing: 0.5 }}>{viewTicket.status}</Text>
+                                        </View>
+
+                                        {/* Close Button */}
+                                        <TouchableOpacity
+                                            onPress={() => setShowTicketModal(false)}
+                                            style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.2)', justifyContent: 'center', alignItems: 'center' }}
+                                            activeOpacity={0.7}
+                                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                        >
+                                            <Ionicons name="close" size={22} color="#fff" />
+                                        </TouchableOpacity>
                                     </View>
-                                    <TouchableOpacity
-                                        onPress={() => setShowTicketModal(false)}
-                                        style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center' }}
-                                    >
-                                        <Ionicons name="close" size={20} color={colors.text} />
-                                    </TouchableOpacity>
+
+                                    {/* Title */}
+                                    <Text style={{ fontSize: 22, fontWeight: '800', color: '#fff', lineHeight: 28, marginBottom: 14 }} numberOfLines={2}>{viewTicket.title}</Text>
+
+                                    {/* Meta Info */}
+                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                            <MaterialCommunityIcons name="alert-decagram" size={14} color="rgba(255,255,255,0.9)" />
+                                            <Text style={{ fontSize: 12, fontWeight: '600', color: 'rgba(255,255,255,0.85)', textTransform: 'uppercase', letterSpacing: 0.5 }}>{getSeverityLabel(viewTicket.severity)}</Text>
+                                        </View>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                            <Ionicons name="calendar-outline" size={14} color="rgba(255,255,255,0.9)" />
+                                            <Text style={{ fontSize: 12, fontWeight: '600', color: 'rgba(255,255,255,0.85)', textTransform: 'uppercase', letterSpacing: 0.5 }}>{viewTicket.created_at ? new Date(viewTicket.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'N/A'}</Text>
+                                        </View>
+                                    </View>
                                 </View>
 
-                                <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 20 }}>
+                                <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 24, paddingTop: 20 }} style={{ maxHeight: 350 }}>
 
-                                    {/* Status Bar */}
-                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 25 }}>
-                                        <View style={[styles.statusTag, {
-                                            backgroundColor: getStatusColor(viewTicket.status, colors) + '15',
-                                            paddingHorizontal: 12, paddingVertical: 6
-                                        }]}>
-                                            <MaterialCommunityIcons name="checkbox-marked-circle-outline" size={14} color={getStatusColor(viewTicket.status, colors)} style={{ marginRight: 6 }} />
-                                            <Text style={[styles.statusTagText, { color: getStatusColor(viewTicket.status, colors), fontSize: 12 }]}>{viewTicket.status}</Text>
+                                    {/* People Info Cards */}
+                                    <View style={{ flexDirection: 'row', gap: 12, marginBottom: 20 }}>
+                                        <View style={{
+                                            flex: 1,
+                                            backgroundColor: colors.background,
+                                            padding: 16,
+                                            borderRadius: 16,
+                                            borderWidth: 1,
+                                            borderColor: colors.border,
+                                            alignItems: 'center',
+                                            gap: 8
+                                        }}>
+                                            <View style={{
+                                                width: 44,
+                                                height: 44,
+                                                borderRadius: 22,
+                                                backgroundColor: colors.primary + '15',
+                                                justifyContent: 'center',
+                                                alignItems: 'center'
+                                            }}>
+                                                <Ionicons name="person-circle" size={24} color={colors.primary} />
+                                            </View>
+                                            <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.5 }}>Issued By</Text>
+                                            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text, textAlign: 'center' }} numberOfLines={1}>{viewTicket.issuer_name}</Text>
                                         </View>
 
-                                        <View style={[styles.statusTag, {
-                                            backgroundColor: viewTicket.severity >= 10 ? '#fee2e2' : (viewTicket.severity >= 5 ? '#ffedd5' : '#dcfce7'),
-                                            paddingHorizontal: 12, paddingVertical: 6
-                                        }]}>
-                                            <MaterialCommunityIcons name="alert-decagram" size={14} color={viewTicket.severity >= 10 ? '#dc2626' : (viewTicket.severity >= 5 ? '#c2410c' : '#15803d')} style={{ marginRight: 6 }} />
-                                            <Text style={[styles.statusTagText, {
-                                                color: viewTicket.severity >= 10 ? '#dc2626' : (viewTicket.severity >= 5 ? '#c2410c' : '#15803d'),
-                                                fontSize: 12
-                                            }]}>
-                                                {getSeverityLabel(viewTicket.severity)} Priority
-                                            </Text>
-                                        </View>
-
-                                        <View style={[styles.statusTag, { backgroundColor: colors.background, paddingHorizontal: 12, paddingVertical: 6 }]}>
-                                            <Ionicons name="calendar-outline" size={14} color={colors.textSecondary} style={{ marginRight: 6 }} />
-                                            <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '600' }}>
-                                                {viewTicket.created_at ? new Date(viewTicket.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'N/A'}
-                                            </Text>
+                                        <View style={{
+                                            flex: 1,
+                                            backgroundColor: colors.background,
+                                            padding: 16,
+                                            borderRadius: 16,
+                                            borderWidth: 1,
+                                            borderColor: colors.border,
+                                            alignItems: 'center',
+                                            gap: 8
+                                        }}>
+                                            <View style={{
+                                                width: 44,
+                                                height: 44,
+                                                borderRadius: 22,
+                                                backgroundColor: getStatusColor(viewTicket.status, colors) + '15',
+                                                justifyContent: 'center',
+                                                alignItems: 'center'
+                                            }}>
+                                                <Ionicons name="person" size={24} color={getStatusColor(viewTicket.status, colors)} />
+                                            </View>
+                                            <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.5 }}>Assigned To</Text>
+                                            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text, textAlign: 'center' }} numberOfLines={1}>{viewTicket.target_name}</Text>
                                         </View>
                                     </View>
 
-                                    {/* Description */}
-                                    <View style={{ marginBottom: 25 }}>
-                                        <Text style={{ color: colors.textSecondary, fontSize: 13, fontWeight: '700', textTransform: 'uppercase', marginBottom: 8 }}>Description</Text>
-                                        <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24, fontWeight: '400' }}>{viewTicket.description}</Text>
-                                    </View>
-
-                                    {/* People Cards */}
-                                    <View style={{ flexDirection: 'row', gap: 15, marginBottom: 25 }}>
-                                        <View style={{ flex: 1, backgroundColor: colors.background, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
-                                            <Text style={{ color: colors.textSecondary, fontSize: 11, fontWeight: '600', marginBottom: 6 }}>ISSUED BY</Text>
-                                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                                <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: colors.primary + '20', justifyContent: 'center', alignItems: 'center', marginRight: 8 }}>
-                                                    <Text style={{ color: colors.primary, fontSize: 10, fontWeight: 'bold' }}>{viewTicket.issuer_name.charAt(0)}</Text>
-                                                </View>
-                                                <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>{viewTicket.issuer_name}</Text>
-                                            </View>
+                                    {/* Description Card */}
+                                    <View style={{
+                                        backgroundColor: colors.background,
+                                        padding: 18,
+                                        borderRadius: 16,
+                                        borderWidth: 1,
+                                        borderColor: colors.border,
+                                        marginBottom: 16
+                                    }}>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                                            <Ionicons name="document-text-outline" size={18} color={colors.primary} />
+                                            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>Description</Text>
                                         </View>
-
-                                        <View style={{ flex: 1, backgroundColor: colors.background, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
-                                            <Text style={{ color: colors.textSecondary, fontSize: 11, fontWeight: '600', marginBottom: 6 }}>ASSIGNED TO</Text>
-                                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                                <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: colors.card, justifyContent: 'center', alignItems: 'center', marginRight: 8, borderWidth: 1, borderColor: colors.border }}>
-                                                    <Text style={{ color: colors.text, fontSize: 10, fontWeight: 'bold' }}>{viewTicket.target_name.charAt(0)}</Text>
-                                                </View>
-                                                <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>{viewTicket.target_name}</Text>
-                                            </View>
-                                        </View>
+                                        <Text style={{ color: colors.text, fontSize: 15, lineHeight: 24 }}>{viewTicket.description}</Text>
                                     </View>
 
                                     {/* Contest Note */}
                                     {viewTicket.contest_note && (
                                         <View style={{
-                                            backgroundColor: actualTheme === 'dark' ? '#422006' : '#fff7ed',
-                                            padding: 15, borderRadius: 12, marginBottom: 25,
-                                            borderLeftWidth: 4, borderLeftColor: '#f97316'
+                                            backgroundColor: actualTheme === 'dark' ? 'rgba(234, 88, 12, 0.15)' : '#fff7ed',
+                                            padding: 16,
+                                            borderRadius: 16,
+                                            borderWidth: 1,
+                                            borderColor: actualTheme === 'dark' ? 'rgba(234, 88, 12, 0.3)' : '#fed7aa',
                                         }}>
-                                            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
-                                                <Ionicons name="alert-circle" size={16} color="#f97316" style={{ marginRight: 6 }} />
-                                                <Text style={{ color: '#f97316', fontSize: 12, fontWeight: '700', textTransform: 'uppercase' }}>Contested Reason</Text>
+                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                                                <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: '#ea580c15', justifyContent: 'center', alignItems: 'center' }}>
+                                                    <Ionicons name="alert-circle" size={18} color="#ea580c" />
+                                                </View>
+                                                <Text style={{ color: '#ea580c', fontSize: 13, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 }}>Contested Reason</Text>
                                             </View>
-                                            <Text style={{ color: actualTheme === 'dark' ? '#ffedd5' : '#9a3412', fontSize: 14, lineHeight: 20 }}>{viewTicket.contest_note}</Text>
+                                            <Text style={{ color: actualTheme === 'dark' ? '#fdba74' : '#9a3412', fontSize: 14, lineHeight: 22, marginLeft: 42 }}>{viewTicket.contest_note}</Text>
                                         </View>
                                     )}
 
                                 </ScrollView>
 
                                 {/* Footer Actions */}
-                                <View style={{ padding: 20, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.background }}>
+                                <View style={{
+                                    padding: 20,
+                                    paddingBottom: 28,
+                                    borderTopWidth: 1,
+                                    borderTopColor: colors.border,
+                                    backgroundColor: colors.card,
+                                }}>
 
                                     {/* Standard User Actions */}
                                     {viewTicket.status === 'OPEN' && (!isManagement || viewTicket.target_user_id === myUserId) && (
                                         <View style={{ flexDirection: 'row', gap: 12 }}>
                                             <TouchableOpacity
-                                                style={{ flex: 1, backgroundColor: '#10b981', paddingVertical: 14, borderRadius: 12, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
+                                                style={{
+                                                    flex: 1,
+                                                    backgroundColor: '#10b981',
+                                                    paddingVertical: 16,
+                                                    borderRadius: 14,
+                                                    alignItems: 'center',
+                                                    flexDirection: 'row',
+                                                    justifyContent: 'center',
+                                                    gap: 10,
+                                                    shadowColor: '#10b981',
+                                                    shadowOffset: { width: 0, height: 4 },
+                                                    shadowOpacity: 0.3,
+                                                    shadowRadius: 8,
+                                                    elevation: 4,
+                                                }}
                                                 onPress={() => {
                                                     setShowTicketModal(false);
                                                     setResponseTicket(viewTicket);
                                                     setShowResponseModal(true);
                                                 }}
+                                                activeOpacity={0.8}
                                             >
-                                                <Ionicons name="checkmark-circle" size={18} color="#fff" />
-                                                <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>Acknowledge</Text>
+                                                <Ionicons name="checkmark-circle" size={20} color="#fff" />
+                                                <Text style={{ color: '#fff', fontWeight: '700', fontSize: 15 }}>Acknowledge</Text>
                                             </TouchableOpacity>
 
                                             <TouchableOpacity
-                                                style={{ flex: 1, backgroundColor: colors.card, borderWidth: 1, borderColor: '#ef4444', paddingVertical: 14, borderRadius: 12, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
+                                                style={{
+                                                    flex: 1,
+                                                    backgroundColor: colors.background,
+                                                    borderWidth: 2,
+                                                    borderColor: '#ef4444',
+                                                    paddingVertical: 14,
+                                                    borderRadius: 14,
+                                                    alignItems: 'center',
+                                                    flexDirection: 'row',
+                                                    justifyContent: 'center',
+                                                    gap: 10
+                                                }}
                                                 onPress={() => {
                                                     setShowTicketModal(false);
                                                     setResponseTicket(viewTicket);
                                                     setShowResponseModal(true);
                                                 }}
+                                                activeOpacity={0.8}
                                             >
                                                 <Ionicons name="alert-circle" size={18} color="#ef4444" />
                                                 <Text style={{ color: '#ef4444', fontWeight: '700', fontSize: 14 }}>Contest</Text>
@@ -1010,19 +1161,70 @@ export default function TicketManagementScreen() {
                                             <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textSecondary, textAlign: 'center', textTransform: 'uppercase', marginBottom: 4 }}>Admin Resolution Required</Text>
                                             <View style={{ flexDirection: 'row', gap: 12 }}>
                                                 <TouchableOpacity
-                                                    style={{ flex: 1, backgroundColor: '#10b981', paddingVertical: 14, borderRadius: 12, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
-                                                    onPress={() => handleRespondToTicket('RESOLVE')}
+                                                    style={{ flex: 1, backgroundColor: '#10b981', paddingVertical: 14, borderRadius: 12, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8, opacity: responding ? 0.6 : 1 }}
+                                                    disabled={responding}
+                                                    onPress={() => {
+                                                        console.log('[Admin] Uphold button pressed');
+                                                        triggerAlert(
+                                                            "Uphold Ticket",
+                                                            "Are you sure you want to uphold this ticket? The staff member's contest will be rejected.",
+                                                            "confirm",
+                                                            [
+                                                                { text: "Cancel", style: "cancel" },
+                                                                {
+                                                                    text: "Uphold",
+                                                                    onPress: () => {
+                                                                        console.log('[Admin] Uphold confirmed');
+                                                                        handleRespondToTicket('RESOLVE', viewTicket);
+                                                                    }
+                                                                }
+                                                            ]
+                                                        );
+                                                    }}
+                                                    activeOpacity={0.7}
                                                 >
-                                                    <MaterialCommunityIcons name="gavel" size={18} color="#fff" />
-                                                    <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>Uphold</Text>
+                                                    {responding ? (
+                                                        <ActivityIndicator size="small" color="#fff" />
+                                                    ) : (
+                                                        <>
+                                                            <MaterialCommunityIcons name="gavel" size={18} color="#fff" />
+                                                            <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>Uphold</Text>
+                                                        </>
+                                                    )}
                                                 </TouchableOpacity>
 
                                                 <TouchableOpacity
-                                                    style={{ flex: 1, backgroundColor: colors.textSecondary, paddingVertical: 14, borderRadius: 12, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
-                                                    onPress={() => handleRespondToTicket('VOID')}
+                                                    style={{ flex: 1, backgroundColor: '#6b7280', paddingVertical: 14, borderRadius: 12, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8, opacity: responding ? 0.6 : 1 }}
+                                                    disabled={responding}
+                                                    onPress={() => {
+                                                        console.log('[Admin] Void button pressed');
+                                                        triggerAlert(
+                                                            "Void Ticket",
+                                                            "Are you sure you want to void this ticket? The ticket will be dismissed.",
+                                                            "confirm",
+                                                            [
+                                                                { text: "Cancel", style: "cancel" },
+                                                                {
+                                                                    text: "Void",
+                                                                    style: "destructive",
+                                                                    onPress: () => {
+                                                                        console.log('[Admin] Void confirmed');
+                                                                        handleRespondToTicket('VOID', viewTicket);
+                                                                    }
+                                                                }
+                                                            ]
+                                                        );
+                                                    }}
+                                                    activeOpacity={0.7}
                                                 >
-                                                    <MaterialCommunityIcons name="cancel" size={18} color="#fff" />
-                                                    <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>Void</Text>
+                                                    {responding ? (
+                                                        <ActivityIndicator size="small" color="#fff" />
+                                                    ) : (
+                                                        <>
+                                                            <MaterialCommunityIcons name="cancel" size={18} color="#fff" />
+                                                            <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>Void</Text>
+                                                        </>
+                                                    )}
                                                 </TouchableOpacity>
                                             </View>
                                         </View>
@@ -1031,11 +1233,37 @@ export default function TicketManagementScreen() {
                                     {/* Admin Dismiss */}
                                     {isSuperAdmin && viewTicket.status === 'OPEN' && (
                                         <TouchableOpacity
-                                            onPress={() => handleRespondToTicket('VOID')}
-                                            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', padding: 12 }}
+                                            onPress={() => {
+                                                console.log('[Admin] Dismiss button pressed');
+                                                triggerAlert(
+                                                    "Dismiss Ticket",
+                                                    "Are you sure you want to dismiss this ticket?",
+                                                    "confirm",
+                                                    [
+                                                        { text: "Cancel", style: "cancel" },
+                                                        {
+                                                            text: "Dismiss",
+                                                            style: "destructive",
+                                                            onPress: () => {
+                                                                console.log('[Admin] Dismiss confirmed');
+                                                                handleRespondToTicket('VOID', viewTicket);
+                                                            }
+                                                        }
+                                                    ]
+                                                );
+                                            }}
+                                            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', padding: 12, opacity: responding ? 0.6 : 1 }}
+                                            disabled={responding}
+                                            activeOpacity={0.7}
                                         >
-                                            <Ionicons name="trash-outline" size={16} color={colors.textSecondary} />
-                                            <Text style={{ fontWeight: '600', color: colors.textSecondary, marginLeft: 8 }}>Dismiss Ticket</Text>
+                                            {responding ? (
+                                                <ActivityIndicator size="small" color={colors.textSecondary} />
+                                            ) : (
+                                                <>
+                                                    <Ionicons name="trash-outline" size={16} color={colors.textSecondary} />
+                                                    <Text style={{ fontWeight: '600', color: colors.textSecondary, marginLeft: 8 }}>Dismiss Ticket</Text>
+                                                </>
+                                            )}
                                         </TouchableOpacity>
                                     )}
 
@@ -1050,6 +1278,7 @@ export default function TicketManagementScreen() {
                                 </View>
                             </>
                         )}
+                        <AlertPortal />
                     </View>
                 </View>
             </Modal>
@@ -1111,9 +1340,11 @@ export default function TicketManagementScreen() {
                                 </View>
                             </ScrollView>
                         )}
+                        <AlertPortal />
                     </View>
                 </View>
             </Modal>
+            <AlertPortal />
         </SafeAreaView>
     );
 }
@@ -1229,9 +1460,6 @@ const styles = StyleSheet.create({
     modalTitle: { fontSize: 20, fontWeight: '800' },
     modalOption: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 18, borderBottomWidth: 1 },
     modalOptionText: { fontSize: 16, fontWeight: '500' },
-
-    detailText: { fontSize: 16, lineHeight: 22, marginBottom: 20 },
-    detailBox: { padding: 12, borderRadius: 8, marginBottom: 10 },
-    detailLabel: { fontSize: 12, marginBottom: 4 },
-    detailValue: { fontWeight: 'bold' },
 });
+
+

@@ -1,3 +1,4 @@
+import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { getBranchDetails, getBranches, setAuthToken } from '@/services/api';
@@ -7,14 +8,13 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     RefreshControl,
     ScrollView,
     StatusBar,
     StyleSheet,
     Text,
     TouchableOpacity,
-    View
+    View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -51,6 +51,41 @@ export default function BranchesScreen() {
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    // Alert State
+    const [alertConfig, setAlertConfig] = useState<{
+        visible: boolean;
+        title: string;
+        message: string;
+        type: AlertType;
+        buttons?: { text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }[];
+    }>({
+        visible: false,
+        title: '',
+        message: '',
+        type: 'info'
+    });
+
+    const triggerAlert = (title: string, message: string, type: AlertType = 'info', buttons?: any[]) => {
+        setAlertConfig({
+            visible: true,
+            title,
+            message,
+            type,
+            buttons
+        });
+    };
+
+    const AlertComponent = () => (
+        <CustomAlert
+            visible={alertConfig.visible}
+            title={alertConfig.title}
+            message={alertConfig.message}
+            type={alertConfig.type}
+            buttons={alertConfig.buttons}
+            onClose={() => setAlertConfig(prev => ({ ...prev, visible: false }))}
+        />
+    );
+
 
 
     useEffect(() => {
@@ -70,11 +105,11 @@ export default function BranchesScreen() {
                 return;
             }
 
-            
+
             setAuthToken(token);
 
-            
-            
+
+
             let response;
             try {
                 response = await getBranches();
@@ -83,12 +118,12 @@ export default function BranchesScreen() {
             }
 
             if (!response) {
-                
+
                 const { api } = await import('@/services/api');
                 response = await api.get('/api/branches');
             }
 
-            
+
 
             let branchesData: Branch[] = [];
 
@@ -112,7 +147,7 @@ export default function BranchesScreen() {
                 }
             }
 
-            
+
 
             // Fetch employees for each branch
             const branchesWithEmployees = await Promise.all(
@@ -142,7 +177,7 @@ export default function BranchesScreen() {
             // Log each branch with employee count
             branchesWithEmployees.forEach((branch, index) => {
                 const employeeCount = branch.employees?.total || branch.employees?.count || branch.employees?.data?.length || 0;
-                
+
             });
 
         } catch (err: any) {
@@ -153,9 +188,10 @@ export default function BranchesScreen() {
             const errorMessage = err?.response?.data?.message || err?.message || 'Failed to load branches';
             setError(errorMessage);
 
-            Alert.alert(
+            triggerAlert(
                 'Error Loading Branches',
                 errorMessage,
+                'error',
                 [
                     { text: 'Retry', onPress: loadBranches },
                     { text: 'Cancel', style: 'cancel' }
@@ -202,6 +238,7 @@ export default function BranchesScreen() {
                     <ActivityIndicator size="large" color={colors.primary} />
                     <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Loading branches...</Text>
                 </View>
+                <AlertComponent />
             </SafeAreaView>
         );
     }
@@ -227,6 +264,7 @@ export default function BranchesScreen() {
                         <Text style={styles.retryButtonText}>Retry</Text>
                     </TouchableOpacity>
                 </View>
+                <AlertComponent />
             </SafeAreaView>
         );
     }
@@ -386,6 +424,7 @@ export default function BranchesScreen() {
                     )}
                 </View>
             </ScrollView>
+            <AlertComponent />
         </SafeAreaView>
     );
 }

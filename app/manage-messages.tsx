@@ -1,3 +1,4 @@
+import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import {
@@ -13,7 +14,6 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     FlatList,
     KeyboardAvoidingView,
     Platform,
@@ -22,7 +22,7 @@ import {
     Text,
     TextInput,
     TouchableOpacity,
-    View
+    View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -46,6 +46,41 @@ export default function MessageManagementScreen() {
     const [activeUser, setActiveUser] = useState<any>(null);
     const [messageContent, setMessageContent] = useState('');
     const [sending, setSending] = useState(false);
+
+    // Alert State
+    const [alertConfig, setAlertConfig] = useState<{
+        visible: boolean;
+        title: string;
+        message: string;
+        type: AlertType;
+        buttons?: { text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }[];
+    }>({
+        visible: false,
+        title: '',
+        message: '',
+        type: 'info'
+    });
+
+    const triggerAlert = (title: string, message: string, type: AlertType = 'info', buttons?: any[]) => {
+        setAlertConfig({
+            visible: true,
+            title,
+            message,
+            type,
+            buttons
+        });
+    };
+
+    const AlertComponent = () => (
+        <CustomAlert
+            visible={alertConfig.visible}
+            title={alertConfig.title}
+            message={alertConfig.message}
+            type={alertConfig.type}
+            buttons={alertConfig.buttons}
+            onClose={() => setAlertConfig(prev => ({ ...prev, visible: false }))}
+        />
+    );
 
     // Refs
     const flatListRef = useRef<FlatList>(null);
@@ -97,7 +132,7 @@ export default function MessageManagementScreen() {
             const threads = res.data?.data || res.data || [];
             setInboxThreads(threads);
         } catch (e) {
-            
+
         }
     };
 
@@ -111,7 +146,7 @@ export default function MessageManagementScreen() {
                 setUsers(allUsers.filter((u: any) => u.id !== myUserId));
             }
         } catch (e) {
-            
+
         } finally {
             setLoading(false);
         }
@@ -134,7 +169,7 @@ export default function MessageManagementScreen() {
                 setTimeout(() => flatListRef.current?.scrollToEnd({ animated: false }), 200);
             }
         } catch (e) {
-            
+
         } finally {
             if (showLoading) setLoading(false);
         }
@@ -175,7 +210,7 @@ export default function MessageManagementScreen() {
             setChatMessages(msgs);
             fetchInbox();
         } catch (e) {
-            Alert.alert("Error", "Message failed to send");
+            triggerAlert("Error", "Message failed to send", "error");
             setChatMessages(prev => prev.filter(m => m.id !== tempId));
         } finally {
             setSending(false);
@@ -311,6 +346,7 @@ export default function MessageManagementScreen() {
                 >
                     <Ionicons name="create-outline" size={28} color="#fff" />
                 </TouchableOpacity>
+                <AlertComponent />
             </SafeAreaView>
         );
     }
@@ -369,6 +405,7 @@ export default function MessageManagementScreen() {
                         )}
                     />
                 )}
+                <AlertComponent />
             </SafeAreaView>
         );
     }
@@ -432,6 +469,7 @@ export default function MessageManagementScreen() {
                         )}
                     </TouchableOpacity>
                 </View>
+                <AlertComponent />
             </KeyboardAvoidingView>
         </SafeAreaView>
     );

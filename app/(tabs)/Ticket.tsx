@@ -1,3 +1,4 @@
+import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { getAllTickets, getCurrentUser, respondToTicket, setAuthToken } from '@/services/api';
@@ -7,7 +8,6 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     Modal,
     RefreshControl,
     ScrollView,
@@ -16,7 +16,7 @@ import {
     Text,
     TextInput,
     TouchableOpacity,
-    View
+    View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -77,6 +77,41 @@ export default function TicketScreen() {
     const [detailModalVisible, setDetailModalVisible] = useState(false);
     const [filterStatus, setFilterStatus] = useState<string>('ALL');
 
+    // Alert State
+    const [alertConfig, setAlertConfig] = useState<{
+        visible: boolean;
+        title: string;
+        message: string;
+        type: AlertType;
+        buttons?: { text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }[];
+    }>({
+        visible: false,
+        title: '',
+        message: '',
+        type: 'info'
+    });
+
+    const triggerAlert = (title: string, message: string, type: AlertType = 'info', buttons?: any[]) => {
+        setAlertConfig({
+            visible: true,
+            title,
+            message,
+            type,
+            buttons
+        });
+    };
+
+    const AlertComponent = () => (
+        <CustomAlert
+            visible={alertConfig.visible}
+            title={alertConfig.title}
+            message={alertConfig.message}
+            type={alertConfig.type}
+            buttons={alertConfig.buttons}
+            onClose={() => setAlertConfig(prev => ({ ...prev, visible: false }))}
+        />
+    );
+
     const fetchTickets = async () => {
         if (!isAuthenticated) {
             setLoading(false);
@@ -97,7 +132,7 @@ export default function TicketScreen() {
             }
 
             if (!token) {
-                Alert.alert("Not Authenticated", "Please log in to see your tickets.");
+                triggerAlert("Not Authenticated", "Please log in to see your tickets.", "error");
                 setLoading(false);
                 return;
             }
@@ -172,7 +207,7 @@ export default function TicketScreen() {
             await respondToTicket(ticketId, { status, contest_note: reason });
             console.log('[Ticket] respondToTicket API call successful');
 
-            Alert.alert("Success", `Ticket ${status.toLowerCase().replace('_', ' ')} successfully.`);
+            triggerAlert("Success", `Ticket ${status.toLowerCase().replace('_', ' ')} successfully.`, "success");
             setContestModalVisible(false);
             setContestReason('');
             fetchTickets();
@@ -185,7 +220,7 @@ export default function TicketScreen() {
                 || error.response?.data?.error
                 || error.message
                 || "Failed to submit your response.";
-            Alert.alert("Error", errorMessage);
+            triggerAlert("Error", errorMessage, "error");
         } finally {
             setIsSubmitting(false);
         }
@@ -306,7 +341,7 @@ export default function TicketScreen() {
                     </ScrollView>
                 </View>
             </View>
-
+            <AlertComponent />
             <ScrollView
                 contentContainerStyle={styles.scrollContent}
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} tintColor={colors.primary} />}

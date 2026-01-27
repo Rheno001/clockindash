@@ -1,3 +1,4 @@
+import CustomAlert, { AlertType } from '@/components/CustomAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { api, setAuthToken } from '@/services/api';
@@ -7,14 +8,13 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     RefreshControl,
     ScrollView,
     StatusBar,
     StyleSheet,
     Text,
     TouchableOpacity,
-    View
+    View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -61,6 +61,41 @@ export default function ManageLeavesScreen() {
     const [actingId, setActingId] = useState<string | null>(null);
     const [isManager, setIsManager] = useState(false);
 
+    // Alert State
+    const [alertConfig, setAlertConfig] = useState<{
+        visible: boolean;
+        title: string;
+        message: string;
+        type: AlertType;
+        buttons?: { text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }[];
+    }>({
+        visible: false,
+        title: '',
+        message: '',
+        type: 'info'
+    });
+
+    const triggerAlert = (title: string, message: string, type: AlertType = 'info', buttons?: any[]) => {
+        setAlertConfig({
+            visible: true,
+            title,
+            message,
+            type,
+            buttons
+        });
+    };
+
+    const AlertComponent = () => (
+        <CustomAlert
+            visible={alertConfig.visible}
+            title={alertConfig.title}
+            message={alertConfig.message}
+            type={alertConfig.type}
+            buttons={alertConfig.buttons}
+            onClose={() => setAlertConfig(prev => ({ ...prev, visible: false }))}
+        />
+    );
+
     useEffect(() => {
         const checkAccess = async () => {
             try {
@@ -74,8 +109,9 @@ export default function ManageLeavesScreen() {
                 setIsManager(managerStatus);
 
                 if (!managerStatus) {
-                    Alert.alert("Access Denied", "You do not have permission to manage requests.");
-                    router.back();
+                    triggerAlert("Access Denied", "You do not have permission to manage requests.", "error", [
+                        { text: "OK", onPress: () => router.back() }
+                    ]);
                     return;
                 }
                 fetchPendingRequests();
@@ -115,7 +151,7 @@ export default function ManageLeavesScreen() {
         try {
             const token = await getToken();
             if (!token) {
-                Alert.alert("Authentication Error", "You must be logged in to perform this action.");
+                triggerAlert("Authentication Error", "You must be logged in to perform this action.", "error");
                 return;
             }
             setAuthToken(token);
@@ -124,16 +160,16 @@ export default function ManageLeavesScreen() {
             const resData = res.data?.data || res.data;
 
             if (resData.status === 'APPROVED' || resData.status === 'REJECTED') {
-                Alert.alert("Final Action", `Request ${status.toLowerCase()} successfully.`);
+                triggerAlert("Final Action", `Request ${status.toLowerCase()} successfully.`, "success");
                 setRequests(prev => prev.filter(req => req.id !== id));
             } else {
-                Alert.alert("Partial Approval", "Your approval has been recorded. It now moves to the next level (CEO/ME_QC).");
+                triggerAlert("Partial Approval", "Your approval has been recorded. It now moves to the next level (CEO/ME_QC).", "info");
                 onRefresh();
             }
         } catch (e: any) {
             console.error("Failed to respond to leave:", e);
             const msg = e.response?.data?.message || e.message || "Failed to process request.";
-            Alert.alert("Error", msg);
+            triggerAlert("Error", msg, "error");
         } finally {
             setActingId(null);
         }
@@ -151,6 +187,7 @@ export default function ManageLeavesScreen() {
             <View style={[styles.centerContainer, { backgroundColor: colors.background }]}>
                 <ActivityIndicator size="large" color={colors.primary} />
                 <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Loading requests...</Text>
+                <AlertComponent />
             </View>
         );
     }
@@ -282,6 +319,7 @@ export default function ManageLeavesScreen() {
                     </View>
                 )}
             </ScrollView>
+            <AlertComponent />
         </SafeAreaView>
     );
 }

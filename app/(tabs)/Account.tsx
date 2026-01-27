@@ -1,4 +1,5 @@
 import AuthenticatedImage from "@/components/AuthenticatedImage";
+import CustomAlert, { AlertType } from "@/components/CustomAlert";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { getCurrentUser, getImageUrl, getUserById, setAuthToken } from "@/services/api";
@@ -8,7 +9,6 @@ import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
     ActivityIndicator,
-    Alert,
     RefreshControl,
     ScrollView,
     StatusBar,
@@ -16,7 +16,7 @@ import {
     Switch,
     Text,
     TouchableOpacity,
-    View
+    View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -72,6 +72,41 @@ export default function AccountScreen() {
     const [refreshing, setRefreshing] = useState(false);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
 
+    // Alert State
+    const [alertConfig, setAlertConfig] = useState<{
+        visible: boolean;
+        title: string;
+        message: string;
+        type: AlertType;
+        buttons?: { text: string; onPress?: () => void; style?: "default" | "cancel" | "destructive" }[];
+    }>({
+        visible: false,
+        title: '',
+        message: '',
+        type: 'info'
+    });
+
+    const triggerAlert = (title: string, message: string, type: AlertType = 'info', buttons?: any[]) => {
+        setAlertConfig({
+            visible: true,
+            title,
+            message,
+            type,
+            buttons
+        });
+    };
+
+    const AlertComponent = () => (
+        <CustomAlert
+            visible={alertConfig.visible}
+            title={alertConfig.title}
+            message={alertConfig.message}
+            type={alertConfig.type}
+            buttons={alertConfig.buttons}
+            onClose={() => setAlertConfig(prev => ({ ...prev, visible: false }))}
+        />
+    );
+
     useEffect(() => {
         loadUserProfile();
     }, []);
@@ -96,7 +131,7 @@ export default function AccountScreen() {
             setLoading(true);
             const token = await getToken();
             if (!token) {
-                Alert.alert("Session Expired", "Please log in again.", [
+                triggerAlert("Session Expired", "Please log in again.", "error", [
                     { text: "OK", onPress: () => logout() },
                 ]);
                 return;
@@ -169,22 +204,24 @@ export default function AccountScreen() {
             console.error("Error Status:", error?.response?.status);
 
             if (error?.response?.status === 401) {
-                Alert.alert("Session Expired", "Please log in again.", [
+                triggerAlert("Session Expired", "Please log in again.", "error", [
                     { text: "OK", onPress: () => logout() },
                 ]);
             } else if (error?.response?.status === 404) {
-                Alert.alert(
+                triggerAlert(
                     "Profile Not Found",
                     "The user profile could not be found. This might be because:\n\n• The user ID is incorrect\n• The user has been deleted\n• You don't have permission to view this profile",
+                    "error",
                     [
                         { text: "Retry", onPress: loadUserProfile },
                         { text: "Logout", style: "destructive", onPress: () => logout() },
                     ]
                 );
             } else {
-                Alert.alert(
+                triggerAlert(
                     "Error Loading Profile",
                     `Failed to load profile: ${error?.message || "Unknown error"}\n\nPlease check your internet connection and try again.`,
+                    "error",
                     [
                         { text: "Retry", onPress: loadUserProfile },
                         { text: "Cancel", style: "cancel" },
@@ -202,24 +239,28 @@ export default function AccountScreen() {
         loadUserProfile();
     };
 
-    const handleLogout = () => {
-        Alert.alert(
+    const handleLogout = async () => {
+        triggerAlert(
             "Logout",
             "Are you sure you want to logout?",
+            "confirm",
             [
                 { text: "Cancel", style: "cancel" },
                 {
                     text: "Logout",
                     style: "destructive",
                     onPress: async () => {
-                        await logout();
-                        router.push('/(tabs)/Dashboard');
-                    }
-                }
+                        try {
+                            await logout();
+                            router.replace("/Login");
+                        } catch (error: any) {
+                            triggerAlert("Error", error.message || "Failed to logout. Please try again.", "error");
+                        }
+                    },
+                },
             ]
         );
     };
-
     const formatDate = (dateString?: string) => {
         if (!dateString) return "N/A";
         const date = new Date(dateString);
@@ -266,6 +307,7 @@ export default function AccountScreen() {
                     <ActivityIndicator size="large" color="#008751" />
                     <Text style={styles.loadingText}>Loading profile...</Text>
                 </View>
+                <AlertComponent />
             </SafeAreaView>
         );
     }
@@ -280,6 +322,7 @@ export default function AccountScreen() {
                         <Text style={styles.retryButtonText}>Retry</Text>
                     </TouchableOpacity>
                 </View>
+                <AlertComponent />
             </SafeAreaView>
         );
     }
@@ -528,6 +571,7 @@ export default function AccountScreen() {
                     <Text style={styles.footerText}>URNI App v1.0.0</Text>
                 </View>
             </ScrollView>
+            <AlertComponent />
         </SafeAreaView>
     );
 }
